@@ -681,6 +681,15 @@
                                 <input type="text" id="terminalBgColorText" value="#1e1e1e" style="flex:1;font-size:13px;padding:6px 10px;border:1px solid #dcdfe6;border-radius:4px;" />
                             </div>
                         </div>
+                        <div class="ssh-setting-item">
+                            <label>终端字体颜色</label>
+                            <div style="display:flex;align-items:center;gap:8px;">
+                                <input type="color" id="terminalFgColor" value="#e5e5e5" style="width:50px;height:32px;padding:0;border:1px solid #dcdfe6;cursor:pointer;border-radius:4px;" />
+                                <input type="text" id="terminalFgColorText" value="#e5e5e5" style="flex:1;font-size:13px;padding:6px 10px;border:1px solid #dcdfe6;border-radius:4px;" />
+                                <button type="button" class="tool-btn sm" id="resetTerminalColorBtn">重置</button>
+                            </div>
+                            <div style="font-size:11px;color:#999;margin-top:4px;">背景色会作用于整个终端面板（标题栏、终端区、输入栏）；浅色背景请把字体色改深，否则文字看不见。</div>
+                        </div>
                     </div>
                     <div class="ssh-setting-group">
                         <h4>代理列表</h4>

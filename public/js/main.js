@@ -8801,6 +8801,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // 创建 xterm 实例
         const savedBg = localStorage.getItem('sshTerminalBg') || '#1e1e1e';
+        const savedFg = localStorage.getItem('sshTerminalFg') || '#e5e5e5';
         const term = new Terminal({
             cursorBlink: true,
             fontSize: 13,
@@ -8810,8 +8811,8 @@ document.addEventListener('DOMContentLoaded', function() {
             allowTransparency: false,
             theme: {
                 background: savedBg,
-                foreground: '#e5e5e5',
-                cursor: '#e5e5e5',
+                foreground: savedFg,
+                cursor: savedFg,
                 selectionBackground: 'rgba(255,255,255,0.3)',
                 black: '#000000', red: '#cd3131', green: '#0dbc79', yellow: '#e5e510',
                 blue: '#2472c8', magenta: '#bc3fbc', cyan: '#11a8cd', white: '#e5e5e5',
@@ -11246,6 +11247,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const terminalBgColor = document.getElementById('terminalBgColor');
         const terminalBgColorText = document.getElementById('terminalBgColorText');
+        const terminalFgColor = document.getElementById('terminalFgColor');
+        const terminalFgColorText = document.getElementById('terminalFgColorText');
+        const resetTerminalColorBtn = document.getElementById('resetTerminalColorBtn');
         const proxyType = document.getElementById('proxyType');
         const proxyHost = document.getElementById('proxyHost');
         const proxyPort = document.getElementById('proxyPort');
@@ -11254,6 +11258,67 @@ document.addEventListener('DOMContentLoaded', function() {
         const proxyVlessUuid = document.getElementById('proxyVlessUuid');
         const proxyVlessSni = document.getElementById('proxyVlessSni');
         const vlessSettings = document.getElementById('vlessSettings');
+
+        // 终端主题：背景色 + 字体色，统一读取/应用，避免改了背景却残留黑色区域、或浅色背景下文字看不见
+        const TERMINAL_DEFAULT_BG = '#1e1e1e';
+        const TERMINAL_DEFAULT_FG = '#e5e5e5';
+        function getTerminalTheme() {
+            return {
+                bg: localStorage.getItem('sshTerminalBg') || TERMINAL_DEFAULT_BG,
+                fg: localStorage.getItem('sshTerminalFg') || TERMINAL_DEFAULT_FG
+            };
+        }
+        // 按背景亮度推导输入框边框色：浅底用深边，深底用浅边，保证输入框在任何底色下都清晰
+        function deriveTerminalBorder(bg) {
+            const m = /^#([0-9a-f]{6})$/i.exec(bg || '');
+            if (!m) return '#404040';
+            const r = parseInt(m[1].slice(0, 2), 16);
+            const g = parseInt(m[1].slice(2, 4), 16);
+            const b = parseInt(m[1].slice(4, 6), 16);
+            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            return lum > 0.6 ? '#c0c4cc' : '#404040';
+        }
+        // 把主题色应用到整个终端面板的所有相关元素（含已建立的 SSH 连接）
+        function applyTerminalTheme(bg, fg) {
+            bg = bg || TERMINAL_DEFAULT_BG;
+            fg = fg || TERMINAL_DEFAULT_FG;
+            const border = deriveTerminalBorder(bg);
+            // 顶部标题栏（消除残留黑色）
+            const header = document.getElementById('terminalHeader');
+            if (header) { header.style.background = bg; header.style.color = fg; }
+            // 底部输入栏 + 输入框（消除残留黑色，并同步字体色）
+            const inputArea = document.querySelector('.terminal-input-area');
+            if (inputArea) inputArea.style.background = bg;
+            const terminalInput = document.getElementById('terminalInput');
+            if (terminalInput) {
+                terminalInput.style.background = bg;
+                terminalInput.style.color = fg;
+                terminalInput.style.borderColor = border;
+            }
+            // 终端主容器
+            const terminalContainer = document.getElementById('terminalContainer');
+            if (terminalContainer) terminalContainer.style.background = bg;
+            // 多连接标签栏
+            const sshTabs = document.getElementById('sshTabs');
+            if (sshTabs) sshTabs.style.background = bg;
+            // 占位提示与备用输出区字体色
+            document.querySelectorAll('.terminal-placeholder, .terminal-output').forEach(el => { el.style.color = fg; });
+            // 每个连接的 xterm 容器与内部屏幕背景（覆盖 xterm.css / main.css 硬编码的黑色）
+            document.querySelectorAll('.terminal-container [data-conn-id]').forEach(el => { el.style.backgroundColor = bg; });
+            document.querySelectorAll('.terminal-container .xterm').forEach(el => { el.style.color = fg; });
+            document.querySelectorAll('.terminal-container .xterm-viewport, .terminal-container .xterm-screen, .terminal-container .xterm-rows').forEach(el => {
+                el.style.backgroundColor = bg;
+            });
+            // 已创建的 xterm 实例：同步背景/前景/光标色（options setter 会触发重绘）
+            if (typeof sshConnections !== 'undefined') {
+                sshConnections.forEach(conn => {
+                    if (conn.xterm) {
+                        conn.xterm.options = { theme: { ...conn.xterm.options.theme, background: bg, foreground: fg, cursor: fg } };
+                    }
+                    if (conn.xtermContainer) conn.xtermContainer.style.backgroundColor = bg;
+                });
+            }
+        }
 
         // 加载保存的设置
         function loadSshSettings() {
@@ -11318,26 +11383,14 @@ document.addEventListener('DOMContentLoaded', function() {
         let activeProxyId = null;
 
         function loadSshSettings() {
-            const savedBg = localStorage.getItem('sshTerminalBg');
-            if (savedBg) {
-                terminalBgColor.value = savedBg;
-                terminalBgColorText.value = savedBg;
-                document.getElementById('terminalContainer').style.background = savedBg;
-                document.getElementById('terminalInput').style.background = savedBg;
-                // 覆盖 xterm.css 和 main.css 里的硬编码黑色背景
-                document.querySelectorAll('.terminal-container .xterm-viewport, .terminal-container .xterm-screen, .terminal-container .xterm-rows').forEach(el => {
-                    el.style.backgroundColor = savedBg;
-                });
-                // 更新已创建的 xterm 实例
-                sshConnections.forEach(conn => {
-                    if (conn.xterm) {
-                        conn.xterm.options = { theme: { ...conn.xterm.options.theme, background: savedBg } };
-                    }
-                    if (conn.xtermContainer) {
-                        conn.xtermContainer.style.backgroundColor = savedBg;
-                    }
-                });
-            }
+            const { bg: savedBg, fg: savedFg } = getTerminalTheme();
+            // 同步取色器/文本框的值
+            terminalBgColor.value = savedBg;
+            terminalBgColorText.value = savedBg;
+            terminalFgColor.value = savedFg;
+            terminalFgColorText.value = savedFg;
+            // 应用到整个终端面板（标题栏/终端区/输入栏 + 已有连接的前景/光标/背景）
+            applyTerminalTheme(savedBg, savedFg);
 
             const savedProxies = localStorage.getItem('sshProxyConfigs');
             if (savedProxies) {
@@ -11498,28 +11551,33 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
 
+        // 字体色：取色器与文本框双向同步
+        terminalFgColor.addEventListener('input', (e) => {
+            terminalFgColorText.value = e.target.value;
+        });
+        terminalFgColorText.addEventListener('input', (e) => {
+            const val = e.target.value;
+            if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+                terminalFgColor.value = val;
+            }
+        });
+        // 重置为默认深色主题
+        resetTerminalColorBtn.addEventListener('click', () => {
+            terminalBgColor.value = TERMINAL_DEFAULT_BG;
+            terminalBgColorText.value = TERMINAL_DEFAULT_BG;
+            terminalFgColor.value = TERMINAL_DEFAULT_FG;
+            terminalFgColorText.value = TERMINAL_DEFAULT_FG;
+        });
+
         proxyType.addEventListener('change', toggleVlessSettings);
 
         saveSshSettingsBtn.onclick = () => {
-            const color = terminalBgColor.value;
-            localStorage.setItem('sshTerminalBg', color);
-            // 更新外层容器和输入框背景
-            document.getElementById('terminalContainer').style.background = color;
-            document.getElementById('terminalInput').style.background = color;
-            // 更新 xterm 内部元素背景（覆盖 xterm.css 和 main.css 的硬编码）
-            document.querySelectorAll('.terminal-container .xterm-viewport, .terminal-container .xterm-screen, .terminal-container .xterm-rows').forEach(el => {
-                el.style.backgroundColor = color;
-            });
-            // 同步更新所有 xterm 实例的主题背景色
-            sshConnections.forEach(conn => {
-                if (conn.xterm) {
-                    // 通过 options setter 触发 xterm 内部重绘（直接改 options.theme 不会触发 onChange 事件）
-                    conn.xterm.options = { theme: { ...conn.xterm.options.theme, background: color } };
-                }
-                if (conn.xtermContainer) {
-                    conn.xtermContainer.style.backgroundColor = color;
-                }
-            });
+            const bg = terminalBgColor.value;
+            const fg = terminalFgColor.value;
+            localStorage.setItem('sshTerminalBg', bg);
+            localStorage.setItem('sshTerminalFg', fg);
+            // 一次性应用到整个终端面板 + 所有已建立的 SSH 连接
+            applyTerminalTheme(bg, fg);
 
             localStorage.setItem('sshActiveProxy', activeProxyId || '');
 
