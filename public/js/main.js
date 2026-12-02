@@ -11278,11 +11278,33 @@ document.addEventListener('DOMContentLoaded', function() {
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
             return lum > 0.6 ? '#c0c4cc' : '#404040';
         }
+        // 两个十六进制颜色按比例混合，用于从背景色推导标签页/标题栏的层次色
+        function mixHex(a, b, t) {
+            const pa = /^#([0-9a-f]{6})$/i.exec(a || '');
+            const pb = /^#([0-9a-f]{6})$/i.exec(b || '');
+            if (!pa || !pb) return a || b || '#2d2d2d';
+            const ca = [0, 2, 4].map(i => parseInt(pa[1].slice(i, i + 2), 16));
+            const cb = [0, 2, 4].map(i => parseInt(pb[1].slice(i, i + 2), 16));
+            return '#' + ca.map((v, i) => {
+                const n = Math.round(v + (cb[i] - v) * t);
+                return n.toString(16).padStart(2, '0');
+            }).join('');
+        }
         // 把主题色应用到整个终端面板的所有相关元素（含已建立的 SSH 连接）
         function applyTerminalTheme(bg, fg) {
             bg = bg || TERMINAL_DEFAULT_BG;
             fg = fg || TERMINAL_DEFAULT_FG;
             const border = deriveTerminalBorder(bg);
+            // 写入 CSS 变量：连接标签、标题栏、输入栏等改用变量取色，
+            // 这样 .ssh-tab / :hover / .active 等无法内联设置的伪类状态也能跟着变
+            const rootStyle = document.documentElement.style;
+            rootStyle.setProperty('--term-bg', bg);
+            rootStyle.setProperty('--term-fg', fg);
+            rootStyle.setProperty('--term-border', border);
+            rootStyle.setProperty('--term-header-bg', mixHex(bg, fg, 0.06));
+            rootStyle.setProperty('--term-tab-bg', mixHex(bg, fg, 0.09));
+            rootStyle.setProperty('--term-tab-hover', mixHex(bg, fg, 0.17));
+            rootStyle.setProperty('--term-tab-active', mixHex(bg, fg, 0.11));
             // 顶部标题栏（消除残留黑色）
             const header = document.getElementById('terminalHeader');
             if (header) { header.style.background = bg; header.style.color = fg; }
@@ -11317,45 +11339,6 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                     if (conn.xtermContainer) conn.xtermContainer.style.backgroundColor = bg;
                 });
-            }
-        }
-
-        // 加载保存的设置
-        function loadSshSettings() {
-            const savedBg = localStorage.getItem('sshTerminalBg');
-            if (savedBg) {
-                terminalBgColor.value = savedBg;
-                terminalBgColorText.value = savedBg;
-                document.getElementById('terminalContainer').style.background = savedBg;
-                document.getElementById('terminalInput').style.background = savedBg;
-                // 覆盖 xterm.css 和 main.css 里的硬编码黑色背景
-                document.querySelectorAll('.terminal-container .xterm-viewport, .terminal-container .xterm-screen, .terminal-container .xterm-rows').forEach(el => {
-                    el.style.backgroundColor = savedBg;
-                });
-                // 更新已创建的 xterm 实例
-                sshConnections.forEach(conn => {
-                    if (conn.xterm) {
-                        conn.xterm.options = { theme: { ...conn.xterm.options.theme, background: savedBg } };
-                    }
-                    if (conn.xtermContainer) {
-                        conn.xtermContainer.style.backgroundColor = savedBg;
-                    }
-                });
-            }
-
-            const savedProxy = localStorage.getItem('sshProxySettings');
-            if (savedProxy) {
-                try {
-                    const proxy = JSON.parse(savedProxy);
-                    proxyType.value = proxy.type || 'none';
-                    proxyHost.value = proxy.host || '';
-                    proxyPort.value = proxy.port || '';
-                    proxyUser.value = proxy.user || '';
-                    proxyPass.value = proxy.password || '';
-                    proxyVlessUuid.value = proxy.vlessUuid || '';
-                    proxyVlessSni.value = proxy.vlessSni || '';
-                    toggleVlessSettings();
-                } catch(e) {}
             }
         }
 

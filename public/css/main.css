@@ -3097,8 +3097,8 @@ tr.client-row.cut-pending {
 
 .ssh-tabs {
     display: none;
-    background: #1e1e1e;
-    border-bottom: 1px solid #3c3c3c;
+    background: var(--term-bg, #1e1e1e);
+    border-bottom: 1px solid var(--term-border, #3c3c3c);
     padding: 0 8px;
     flex-wrap: wrap;
     gap: 2px;
@@ -3110,12 +3110,12 @@ tr.client-row.cut-pending {
     align-items: center;
     gap: 8px;
     padding: 6px 12px;
-    background: #2d2d2d;
-    color: #ccc;
+    background: var(--term-tab-bg, #2d2d2d);
+    color: var(--term-fg, #ccc);
     font-size: 12px;
     cursor: pointer;
     border-radius: 4px 4px 0 0;
-    border: 1px solid #3c3c3c;
+    border: 1px solid var(--term-border, #3c3c3c);
     border-bottom: none;
     margin-top: 4px;
     transition: background 0.2s;
@@ -3123,12 +3123,12 @@ tr.client-row.cut-pending {
 }
 
 .ssh-tab:hover {
-    background: #3a3a3a;
+    background: var(--term-tab-hover, #3a3a3a);
 }
 
 .ssh-tab.active {
-    background: #2d2d2d;
-    color: #fff;
+    background: var(--term-tab-active, #2d2d2d);
+    color: var(--term-fg, #fff);
     border-bottom: 2px solid #409eff;
 }
 
@@ -3187,8 +3187,8 @@ tr.client-row.cut-pending {
     align-items: center;
     justify-content: space-between;
     padding: 10px 16px;
-    background: #2d2d2d;
-    color: #fff;
+    background: var(--term-header-bg, #2d2d2d);
+    color: var(--term-fg, #fff);
     font-size: 13px;
     font-weight: 500;
     flex-shrink: 0;
@@ -3203,7 +3203,7 @@ tr.client-row.cut-pending {
     flex: 1;
     display: flex;
     flex-direction: column;
-    background: #1e1e1e;
+    background: var(--term-bg, #1e1e1e);
     overflow: hidden;
     min-height: 0;
 }
@@ -3214,7 +3214,8 @@ tr.client-row.cut-pending {
     align-items: center;
     justify-content: center;
     height: 100%;
-    color: #666;
+    color: var(--term-fg, #666);
+    opacity: 0.65;
 }
 
 .terminal-output {
@@ -3225,7 +3226,7 @@ tr.client-row.cut-pending {
     font-family: 'Courier New', Consolas, monospace;
     font-size: 13px;
     line-height: 1.6;
-    color: #d4d4d4;
+    color: var(--term-fg, #d4d4d4);
     white-space: pre-wrap;
     word-break: break-all;
     /* 保证滚动条可点击/拖动，不会被上层元素挡住 */
@@ -3241,7 +3242,7 @@ tr.client-row.cut-pending {
     height: 10px;
 }
 .terminal-output::-webkit-scrollbar-track {
-    background: #2d2d2d;
+    background: var(--term-tab-bg, #2d2d2d);
 }
 .terminal-output::-webkit-scrollbar-thumb {
     background: #555;
@@ -3264,7 +3265,7 @@ tr.client-row.cut-pending {
 .terminal-container .xterm {
     width: 100% !important;
     height: 100% !important;
-    color: #e5e5e5;
+    color: var(--term-fg, #e5e5e5);
 }
 /* 确保 xterm 的隐藏 textarea 可获取焦点（部分浏览器对 0x0 元素不触发 focus），
    使其能捕获键盘输入并触发 term.onData */
@@ -3275,7 +3276,7 @@ tr.client-row.cut-pending {
 /* 确保终端屏幕和行容器使用主题背景色，避免出现纯黑屏 */
 .terminal-container .xterm .xterm-screen,
 .terminal-container .xterm .xterm-rows {
-    background-color: #1e1e1e;
+    background-color: var(--term-bg, #1e1e1e);
 }
 /* xterm-screen 必须在 xterm-viewport 之上，否则文字会被黑色 viewport 层遮盖 */
 .terminal-container .xterm .xterm-screen {
@@ -3292,7 +3293,7 @@ tr.client-row.cut-pending {
     width: 10px;
 }
 .terminal-container .xterm-viewport::-webkit-scrollbar-track {
-    background: #2d2d2d;
+    background: var(--term-tab-bg, #2d2d2d);
 }
 .terminal-container .xterm-viewport::-webkit-scrollbar-thumb {
     background: #555;
@@ -3307,18 +3308,18 @@ tr.client-row.cut-pending {
     display: flex;
     gap: 8px;
     padding: 10px 16px;
-    background: #2d2d2d;
-    border-top: 1px solid #404040;
+    background: var(--term-header-bg, #2d2d2d);
+    border-top: 1px solid var(--term-border, #404040);
     flex-shrink: 0;
 }
 
 .terminal-input-area input {
     flex: 1;
     padding: 8px 12px;
-    background: #1e1e1e;
-    border: 1px solid #404040;
+    background: var(--term-bg, #1e1e1e);
+    border: 1px solid var(--term-border, #404040);
     border-radius: 4px;
-    color: #d4d4d4;
+    color: var(--term-fg, #d4d4d4);
     font-family: 'Courier New', Consolas, monospace;
     font-size: 13px;
     outline: none;
