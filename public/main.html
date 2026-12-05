@@ -690,6 +690,17 @@
                             </div>
                             <div style="font-size:11px;color:#999;margin-top:4px;">背景色会作用于整个终端面板（标题栏、终端区、输入栏）；浅色背景请把字体色改深，否则文字看不见。</div>
                         </div>
+                        <div class="ssh-setting-item">
+                            <label>选中底色</label>
+                            <div style="display:flex;align-items:center;gap:8px;">
+                                <input type="color" id="terminalSelColor" value="#4a6cf7" style="width:50px;height:32px;padding:0;border:1px solid #dcdfe6;cursor:pointer;border-radius:4px;" />
+                                <input type="text" id="terminalSelColorText" value="#4a6cf7" style="flex:1;font-size:13px;padding:6px 10px;border:1px solid #dcdfe6;border-radius:4px;" />
+                                <label style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;color:#666;cursor:pointer;">
+                                    <input type="checkbox" id="terminalSelAuto" checked /> 自动
+                                </label>
+                            </div>
+                            <div style="font-size:11px;color:#999;margin-top:4px;">默认“自动”按字体色生成半透明选中色，深浅背景都能看清；取消勾选后可自定义颜色。</div>
+                        </div>
                     </div>
                     <div class="ssh-setting-group">
                         <h4>代理列表</h4>

@@ -3329,6 +3329,13 @@ tr.client-row.cut-pending {
     border-color: #4a6cf7;
 }
 
+/* 终端面板内文本选中色：跟随主题自动生成的 --term-selection，避免白底白选中看不见 */
+.terminal-container ::selection,
+.terminal-input-area ::selection,
+.terminal-header ::selection {
+    background: var(--term-selection, rgba(74, 108, 247, 0.35));
+}
+
 .terminal-input-area input:disabled {
     opacity: 0.5;
     cursor: not-allowed;
