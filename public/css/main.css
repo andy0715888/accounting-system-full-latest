@@ -986,6 +986,9 @@ body {
     padding: 24px;
     overflow-y: auto;
     flex:1;
+    /* flex 项默认 min-height:auto 会被内容撑高，导致整个弹窗超出视口；
+       设为 0 后内容超长时在弹窗内部滚动，弹窗外框高度保持不变 */
+    min-height: 0;
 }
 .rename-tab-form {
     display: flex;

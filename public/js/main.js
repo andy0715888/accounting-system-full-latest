@@ -5352,7 +5352,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <div class="input-group"><label>密码（取自表格密码列）</label><input type="password" id="ipInfoPwd" value="${escapeAttr(password)}" placeholder="密码" /></div>
                     <div class="input-group"><label>端口</label><input type="number" id="ipInfoPort" value="${savedHost ? savedHost.port : 22}" placeholder="22" /></div>
                     <div class="input-group"><label>用户名</label><input type="text" id="ipInfoUser" value="${savedHost ? escapeAttr(savedHost.username) : ''}" placeholder="root" /></div>
-                    <div class="input-group"><label>备注</label><textarea id="ipInfoRemark" rows="4" placeholder="可选，支持换行" style="resize:none;max-height:140px;overflow-y:auto;">${savedHost ? escapeAttr(savedHost.remark || '') : ''}</textarea></div>
+                    <div class="input-group"><label>备注</label><textarea id="ipInfoRemark" rows="4" placeholder="可选，支持换行" style="resize:none;overflow:hidden;">${savedHost ? escapeAttr(savedHost.remark || '') : ''}</textarea></div>
                     <div class="modal-actions">
                         <button class="tool-btn primary" id="ipInfoSaveBtn">💾 保存</button>
                         <button class="tool-btn" id="ipInfoSaveConnBtn" style="background:#67c23a;color:#fff;">🔌 保存并连接</button>
@@ -5383,6 +5383,16 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>
         `;
         document.body.appendChild(overlay);
+
+        // 备注框随内容自动增高，由整个弹窗内容区滚动（modal-body overflow-y:auto + modal max-height:85vh）
+        // 而不是备注框内部自己滚动
+        const remarkEl = overlay.querySelector('#ipInfoRemark');
+        const growRemark = () => {
+            remarkEl.style.height = 'auto';
+            remarkEl.style.height = remarkEl.scrollHeight + 'px';
+        };
+        remarkEl.addEventListener('input', growRemark);
+        growRemark();
 
         const closeBtn = overlay.querySelector('.modal-close');
         const saveBtn = overlay.querySelector('#ipInfoSaveBtn');
