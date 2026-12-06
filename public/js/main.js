@@ -5352,7 +5352,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <div class="input-group"><label>密码（取自表格密码列）</label><input type="password" id="ipInfoPwd" value="${escapeAttr(password)}" placeholder="密码" /></div>
                     <div class="input-group"><label>端口</label><input type="number" id="ipInfoPort" value="${savedHost ? savedHost.port : 22}" placeholder="22" /></div>
                     <div class="input-group"><label>用户名</label><input type="text" id="ipInfoUser" value="${savedHost ? escapeAttr(savedHost.username) : ''}" placeholder="root" /></div>
-                    <div class="input-group"><label>备注</label><input type="text" id="ipInfoRemark" value="${savedHost ? escapeAttr(savedHost.remark || '') : ''}" placeholder="可选" /></div>
+                    <div class="input-group"><label>备注</label><textarea id="ipInfoRemark" rows="4" placeholder="可选，支持换行" style="resize:none;max-height:140px;overflow-y:auto;">${savedHost ? escapeAttr(savedHost.remark || '') : ''}</textarea></div>
                     <div class="modal-actions">
                         <button class="tool-btn primary" id="ipInfoSaveBtn">💾 保存</button>
                         <button class="tool-btn" id="ipInfoSaveConnBtn" style="background:#67c23a;color:#fff;">🔌 保存并连接</button>
