@@ -8788,6 +8788,54 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // 终端主题：背景色 + 字体色 + 选中色，统一读取/应用
+    // 注意：这些必须放在外层作用域，connectSSH 创建 xterm 时也要用
+    const TERMINAL_DEFAULT_BG = '#1e1e1e';
+    const TERMINAL_DEFAULT_FG = '#e5e5e5';
+    function getTerminalTheme() {
+        return {
+            bg: localStorage.getItem('sshTerminalBg') || TERMINAL_DEFAULT_BG,
+            fg: localStorage.getItem('sshTerminalFg') || TERMINAL_DEFAULT_FG
+        };
+    }
+    // 按背景亮度推导输入框边框色：浅底用深边，深底用浅边，保证输入框在任何底色下都清晰
+    function deriveTerminalBorder(bg) {
+        const m = /^#([0-9a-f]{6})$/i.exec(bg || '');
+        if (!m) return '#404040';
+        const r = parseInt(m[1].slice(0, 2), 16);
+        const g = parseInt(m[1].slice(2, 4), 16);
+        const b = parseInt(m[1].slice(4, 6), 16);
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return lum > 0.6 ? '#c0c4cc' : '#404040';
+    }
+    // 两个十六进制颜色按比例混合，用于从背景色推导标签页/标题栏的层次色
+    function mixHex(a, b, t) {
+        const pa = /^#([0-9a-f]{6})$/i.exec(a || '');
+        const pb = /^#([0-9a-f]{6})$/i.exec(b || '');
+        if (!pa || !pb) return a || b || '#2d2d2d';
+        const ca = [0, 2, 4].map(i => parseInt(pa[1].slice(i, i + 2), 16));
+        const cb = [0, 2, 4].map(i => parseInt(pb[1].slice(i, i + 2), 16));
+        return '#' + ca.map((v, i) => {
+            const n = Math.round(v + (cb[i] - v) * t);
+            return n.toString(16).padStart(2, '0');
+        }).join('');
+    }
+    // 十六进制转 rgba：选中底色用半透明，保证选中后文字仍然可读
+    function hexToRgba(hex, alpha) {
+        const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+        if (!m) return `rgba(74,108,247,${alpha})`;
+        const r = parseInt(m[1].slice(0, 2), 16);
+        const g = parseInt(m[1].slice(2, 4), 16);
+        const b = parseInt(m[1].slice(4, 6), 16);
+        return `rgba(${r},${g},${b},${alpha})`;
+    }
+    // 选中底色：默认自动（跟随字体色，深浅背景都可见）；用户自定义时优先用自定义色
+    function getTerminalSelectionColor(fg) {
+        const custom = localStorage.getItem('sshTerminalSelection');
+        if (custom && /^#[0-9a-f]{6}$/i.test(custom)) return hexToRgba(custom, 0.45);
+        return hexToRgba(fg || TERMINAL_DEFAULT_FG, 0.35);
+    }
+
     function connectSSH(host) {
         const connId = ++connIdCounter;
         const terminal = document.getElementById('terminalContainer');
@@ -11263,51 +11311,6 @@ document.addEventListener('DOMContentLoaded', function() {
         const vlessSettings = document.getElementById('vlessSettings');
 
         // 终端主题：背景色 + 字体色，统一读取/应用，避免改了背景却残留黑色区域、或浅色背景下文字看不见
-        const TERMINAL_DEFAULT_BG = '#1e1e1e';
-        const TERMINAL_DEFAULT_FG = '#e5e5e5';
-        function getTerminalTheme() {
-            return {
-                bg: localStorage.getItem('sshTerminalBg') || TERMINAL_DEFAULT_BG,
-                fg: localStorage.getItem('sshTerminalFg') || TERMINAL_DEFAULT_FG
-            };
-        }
-        // 按背景亮度推导输入框边框色：浅底用深边，深底用浅边，保证输入框在任何底色下都清晰
-        function deriveTerminalBorder(bg) {
-            const m = /^#([0-9a-f]{6})$/i.exec(bg || '');
-            if (!m) return '#404040';
-            const r = parseInt(m[1].slice(0, 2), 16);
-            const g = parseInt(m[1].slice(2, 4), 16);
-            const b = parseInt(m[1].slice(4, 6), 16);
-            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-            return lum > 0.6 ? '#c0c4cc' : '#404040';
-        }
-        // 两个十六进制颜色按比例混合，用于从背景色推导标签页/标题栏的层次色
-        function mixHex(a, b, t) {
-            const pa = /^#([0-9a-f]{6})$/i.exec(a || '');
-            const pb = /^#([0-9a-f]{6})$/i.exec(b || '');
-            if (!pa || !pb) return a || b || '#2d2d2d';
-            const ca = [0, 2, 4].map(i => parseInt(pa[1].slice(i, i + 2), 16));
-            const cb = [0, 2, 4].map(i => parseInt(pb[1].slice(i, i + 2), 16));
-            return '#' + ca.map((v, i) => {
-                const n = Math.round(v + (cb[i] - v) * t);
-                return n.toString(16).padStart(2, '0');
-            }).join('');
-        }
-        // 十六进制转 rgba：选中底色用半透明，保证选中后文字仍然可读
-        function hexToRgba(hex, alpha) {
-            const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
-            if (!m) return `rgba(74,108,247,${alpha})`;
-            const r = parseInt(m[1].slice(0, 2), 16);
-            const g = parseInt(m[1].slice(2, 4), 16);
-            const b = parseInt(m[1].slice(4, 6), 16);
-            return `rgba(${r},${g},${b},${alpha})`;
-        }
-        // 选中底色：默认自动（跟随字体色，深浅背景都可见）；用户自定义时优先用自定义色
-        function getTerminalSelectionColor(fg) {
-            const custom = localStorage.getItem('sshTerminalSelection');
-            if (custom && /^#[0-9a-f]{6}$/i.test(custom)) return hexToRgba(custom, 0.45);
-            return hexToRgba(fg || TERMINAL_DEFAULT_FG, 0.35);
-        }
         // 把主题色应用到整个终端面板的所有相关元素（含已建立的 SSH 连接）
         function applyTerminalTheme(bg, fg) {
             bg = bg || TERMINAL_DEFAULT_BG;
