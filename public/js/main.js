@@ -3479,7 +3479,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 data.months = 1;
                 data.host_expire = calcHostExpire(today, 1);
                 data.client_purchase = today;
-                data.client_expire = `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-${String(nextMonth.getDate()).padStart(2, '0')}`;
+                // 独享标签：客户到期时间默认今天；共享/普通标签保持 +1 个月不变
+                // （共享标签"添加客户"由 addRowClient 单独处理，同样是 +1 个月）
+                const curTab = state.tabs.find(t => t.id === state.currentTabId);
+                const isDedicated = curTab && curTab.tab_type === 'dedicated';
+                data.client_expire = isDedicated
+                    ? today
+                    : `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-${String(nextMonth.getDate()).padStart(2, '0')}`;
                 data.expense = '0';
                 data.fee = '';
                 data.address = 'IP地址';
@@ -8002,17 +8008,15 @@ document.addEventListener('DOMContentLoaded', function() {
             setStatus('添加中...');
             const data = {};
             state.columns.forEach(col => { data[col.col_key] = ''; });
-            // New client defaults: today + 1 month (same day or last day of next month)
+            // New client defaults: today + 1 month (same day, or last day of next month if overflow)
             const now = new Date();
-            data.client_purchase = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-            // +1 month: same day next month, or last day if overflow (e.g. 8-31 → 9-30)
-            const expDate = new Date(now.getFullYear(), now.getMonth() + 1, now.getDate());
-            // If day overflowed (e.g. 31 → next month has 30), JS auto-corrects to next-next month
-            // Detect overflow and clamp to last day of next month + 1 day
-            if (expDate.getMonth() !== now.getMonth() + 1 || (now.getMonth() === 11 && expDate.getMonth() !== 0)) {
-                // Overflow occurred, use last day of next month + 1 day
-                const lastDay = new Date(now.getFullYear(), now.getMonth() + 2, 0);
-                expDate.setTime(lastDay.getTime() + 86400000); // +1 day
+            const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+            data.client_purchase = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            // +1 month: same day next month; if that day doesn't exist (e.g. 1-31 → 2-31 overflows to 3-3),
+            // clamp to the last day of the intended next month
+            let expDate = new Date(y, m + 1, d);
+            if (expDate.getMonth() !== (m + 1) % 12) {
+                expDate = new Date(y, m + 2, 0); // day 0 of month m+2 = last day of month m+1
             }
             data.client_expire = `${expDate.getFullYear()}-${String(expDate.getMonth() + 1).padStart(2, '0')}-${String(expDate.getDate()).padStart(2, '0')}`;
             data.fee = '';
