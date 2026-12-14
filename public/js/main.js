@@ -7353,7 +7353,12 @@ document.addEventListener('DOMContentLoaded', function() {
             data.months = 1;
             data.host_expire = calcHostExpire(today, 1);
             data.client_purchase = today;
-            data.client_expire = `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-${String(nextMonth.getDate()).padStart(2, '0')}`;
+            // 独享标签：客户到期时间默认今天；共享/普通标签保持 +1 个月不变
+            const curTab = state.tabs.find(t => t.id === state.currentTabId);
+            const isDedicated = curTab && curTab.tab_type === 'dedicated';
+            data.client_expire = isDedicated
+                ? today
+                : `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-${String(nextMonth.getDate()).padStart(2, '0')}`;
             data.expense = '0';
             data.fee = '';
             data.address = 'IP地址';
@@ -7409,6 +7414,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
             const nextMonth = getNextMonth(now);
             const nextMonthStr = `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-${String(nextMonth.getDate()).padStart(2, '0')}`;
+            // 独享标签：客户到期时间默认今天；共享/普通标签保持 +1 个月不变
+            const curTab = state.tabs.find(t => t.id === state.currentTabId);
+            const isDedicated = curTab && curTab.tab_type === 'dedicated';
             for (let i = 0; i < count; i++) {
                 const data = {};
                 state.columns.forEach(col => { data[col.col_key] = ''; });
@@ -7416,7 +7424,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 data.months = 1;
                 data.host_expire = calcHostExpire(today, 1);
                 data.client_purchase = today;
-                data.client_expire = nextMonthStr;
+                data.client_expire = isDedicated ? today : nextMonthStr;
                 data.expense = '0';
                 data.fee = '';
                 data.address = 'IP地址';
