@@ -3911,26 +3911,55 @@ document.addEventListener('DOMContentLoaded', function() {
 
     async function exportClientInfoAsImage(clientRecords, exportFields, getPriceFn) {
         const headers = exportFields.map(f => f.name);
-        const rows = clientRecords.map(r => {
-            return exportFields.map(f => {
+        // 单元格文本 + 样式：样式与表格一致，命中条件格式时用用户设置的颜色/加粗
+        const cellText = [];
+        const cellStyle = [];
+        clientRecords.forEach(r => {
+            const textRow = [];
+            const styleRow = [];
+            exportFields.forEach(f => {
+                let raw = '';
+                let text = '';
                 if (f.key === 'client_remaining') {
                     const days = computeDaysRemaining(r.data.client_expire);
-                    return days !== '' ? days + ' 天' : '';
-                }
-                if (f.key === 'client_purchase' || f.key === 'client_expire') {
-                    return formatDisplayDate(r.data[f.key]);
-                }
-                if ((f.key === 'price' || f.key === 'income_total') && getPriceFn) {
+                    raw = days === '' ? '' : Number(days);
+                    text = days !== '' ? days + ' 天' : '';
+                } else if (f.key === 'client_purchase' || f.key === 'client_expire') {
+                    raw = r.data[f.key] || '';
+                    text = formatDisplayDate(r.data[f.key]);
+                } else if ((f.key === 'price' || f.key === 'income_total') && getPriceFn) {
                     const v = getPriceFn(r.id);
-                    if (v === '' || v === null || v === undefined) return '';
-                    return Math.round(Number(v));
+                    if (v !== '' && v !== null && v !== undefined) {
+                        raw = Math.round(Number(v));
+                        text = String(raw);
+                    }
+                } else if (f.key === 'ip_info') {
+                    raw = r.data.ip_info || r.data.ip_address || '';
+                    text = raw;
+                } else {
+                    raw = r.data[f.key] ?? '';
+                    text = String(raw);
                 }
-                if (f.key === 'ip_info') {
-                    return r.data.ip_info || r.data.ip_address || '';
+                // 表格里"收入"列的列 key 是 fee，导出字段名是 price，做一次映射
+                const fmtKey = f.key === 'price' ? 'fee' : f.key;
+                const fmt = getConditionalFormat(fmtKey, raw);
+                let color = '#333';
+                let bold = false;
+                if (fmt) {
+                    color = fmt.text_color || '#333';
+                    bold = !!fmt.is_bold;
+                } else if (f.key === 'client_remaining' && raw !== '') {
+                    // 未配置条件格式时沿用原有的剩余天数预警色
+                    if (raw <= 3) { color = '#dc143c'; bold = true; }
+                    else if (raw <= 5) { color = '#ffa500'; bold = true; }
                 }
-                return r.data[f.key] ?? '';
+                textRow.push(text);
+                styleRow.push({ color, bold });
             });
+            cellText.push(textRow);
+            cellStyle.push(styleRow);
         });
+        const rows = cellText;
 
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
@@ -3982,28 +4011,17 @@ document.addEventListener('DOMContentLoaded', function() {
             let x = padding;
             const y = padding + headerHeight + rowIdx * rowHeight;
             row.forEach((cell, colIdx) => {
-                const colKey = exportFields[colIdx].key;
-                const cellText = String(cell);
-                if (colKey === 'client_remaining') {
-                    const days = computeDaysRemaining(clientRecords[rowIdx].data.client_expire);
-                    if (days <= 3) {
-                        ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
-                        ctx.fillStyle = '#dc143c';
-                    } else if (days <= 5) {
-                        ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
-                        ctx.fillStyle = '#ffa500';
-                    } else {
-                        ctx.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
-                        ctx.fillStyle = '#333';
-                    }
-                } else {
-                    ctx.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
-                    ctx.fillStyle = '#333';
-                }
-                const textWidth = ctx.measureText(cellText).width;
+                const style = (cellStyle[rowIdx] && cellStyle[rowIdx][colIdx]) || { color: '#333', bold: false };
+                const textValue = String(cell);
+                // 字体与颜色跟随表格：命中条件格式用用户设置的颜色/加粗
+                ctx.font = style.bold
+                    ? 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif'
+                    : '13px -apple-system, BlinkMacSystemFont, sans-serif';
+                ctx.fillStyle = style.color;
+                const textWidth = ctx.measureText(textValue).width;
                 const cellX = x + colWidths[colIdx] / 2 - textWidth / 2;
                 const cellY = y + rowHeight / 2 + 4;
-                ctx.fillText(cellText, cellX, cellY);
+                ctx.fillText(textValue, cellX, cellY);
                 ctx.strokeRect(x, y, colWidths[colIdx], rowHeight);
                 x += colWidths[colIdx];
             });
