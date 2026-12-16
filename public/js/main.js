@@ -6669,9 +6669,13 @@ document.addEventListener('DOMContentLoaded', function() {
                 { key: 'client_purchase', name: '客户购买时间' },
                 { key: 'client_expire', name: '客户到期时间' },
                 { key: 'client_remaining', name: '客户剩余天数' },
-                { key: 'client_name', name: '客户名' },
-                { key: 'price', name: '单价' }
+                { key: 'client_name', name: '客户名' }
             ];
+            // 单价、客户备注均为可选列：不勾选就不出现在导出结果（Excel / 图片）里
+            const priceCheckbox = document.getElementById('exportInfoPrice');
+            if (priceCheckbox && priceCheckbox.checked) {
+                infoExportFields.push({ key: 'price', name: '单价' });
+            }
             const remarkCheckbox = document.getElementById('exportInfoRemark');
             if (remarkCheckbox && remarkCheckbox.checked) {
                 infoExportFields.push({ key: 'unit_price', name: '客户备注' });
