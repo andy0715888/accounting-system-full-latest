@@ -8442,6 +8442,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             initHostsModule();
             initMemosModule();
+            initHostStatusModule();
             hideTableLoading();
         } catch (err) { console.error('初始化失败:', err); setStatus('❌ 初始化失败: ' + err.message); hideTableLoading(); }
     }
@@ -12228,6 +12229,323 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // ===== 主机状态模块 =====
+    let hsHosts = [];
+    let hsCurrentId = null;
+    let hsDetailData = null;
+    let hsChartKey = '1h';
+    const HS_ONLINE_LIMIT = 90; // 在线判定阈值（秒）
+
+    function hsNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
+    function hsFmtBytesGB(bytes) {
+        const gb = hsNum(bytes) / (1024 * 1024 * 1024);
+        return gb >= 1 ? gb.toFixed(2) + ' GB' : (gb * 1024).toFixed(1) + ' MB';
+    }
+    function hsFmtMemKB(kb) {
+        const g = hsNum(kb) / 1024 / 1024;
+        return g >= 1 ? g.toFixed(2) + ' GB' : (hsNum(kb) / 1024).toFixed(1) + ' MB';
+    }
+    function hsFmtUptime(sec) {
+        sec = Math.max(0, Math.floor(hsNum(sec)));
+        const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+        if (d > 0) return `${d}天 ${h}小时`;
+        if (h > 0) return `${h}小时 ${m}分`;
+        return `${m}分`;
+    }
+    function hsParseTime(s) { return s ? (Date.parse(String(s).replace(' ', 'T')) || 0) : 0; }
+    function hsIsOnline(host) {
+        const t = hsParseTime(host.last_report_at);
+        if (!t) return false;
+        return (Date.now() - t) / 1000 <= HS_ONLINE_LIMIT;
+    }
+    function hsTimeText(s) {
+        const t = hsParseTime(s);
+        if (!t) return '从未上报';
+        const ago = Math.round((Date.now() - t) / 1000);
+        if (ago < 60) return ago + ' 秒前';
+        if (ago < 3600) return Math.floor(ago / 60) + ' 分钟前';
+        if (ago < 86400) return Math.floor(ago / 3600) + ' 小时前';
+        return String(s);
+    }
+
+    async function loadHostStatus() {
+        const grid = document.getElementById('hsCardGrid');
+        if (!grid) return;
+        try {
+            const res = await fetch('/api/host-status/hosts');
+            if (!res.ok) throw new Error(await res.text());
+            hsHosts = await res.json();
+            renderHostStatus();
+        } catch (err) {
+            console.error('加载主机状态失败:', err);
+            grid.innerHTML = `<div class="hs-empty">加载失败：${escapeHtml(err.message)}</div>`;
+        }
+    }
+
+    function renderHostStatus() {
+        const grid = document.getElementById('hsCardGrid');
+        if (!grid) return;
+        if (!hsHosts.length) {
+            grid.innerHTML = '<div class="hs-empty">暂无主机，点击右上角「添加主机」开始监控</div>';
+            return;
+        }
+        grid.innerHTML = hsHosts.map(h => {
+            const online = hsIsOnline(h);
+            const memPct = hsNum(h.mem_usage), diskPct = hsNum(h.disk_usage), cpuPct = hsNum(h.cpu_usage);
+            const memColor = memPct >= 90 ? '#f56c6c' : memPct >= 75 ? '#e6a23c' : '#67c23a';
+            const diskColor = diskPct >= 90 ? '#f56c6c' : diskPct >= 75 ? '#e6a23c' : '#67c23a';
+            const addr = h.ip || h.hostname || '未上报';
+            return `
+            <div class="hs-card ${online ? 'online' : 'offline'}" data-id="${h.id}">
+                <div class="hs-card-head">
+                    <span class="hs-dot ${online ? 'on' : 'off'}"></span>
+                    <span class="hs-card-name">${escapeHtml(h.name)}</span>
+                    <span class="hs-card-status">${online ? '在线' : '离线'}</span>
+                </div>
+                <div class="hs-card-addr">🌐 ${escapeHtml(addr)}</div>
+                <div class="hs-card-metrics">
+                    <div class="hs-metric"><span>CPU</span><b>${cpuPct}%</b></div>
+                    <div class="hs-metric"><span>内存</span><b style="color:${memColor}">${memPct}%</b></div>
+                    <div class="hs-metric"><span>磁盘</span><b style="color:${diskColor}">${diskPct}%</b></div>
+                    <div class="hs-metric"><span>负载</span><b>${escapeHtml(h.load_1 || '-')}</b></div>
+                </div>
+                <div class="hs-card-foot">
+                    <span>⏱ ${hsFmtUptime(h.uptime)}</span>
+                    <span>📡 ${hsTimeText(h.last_report_at)}</span>
+                </div>
+                <div class="hs-card-actions">
+                    <button class="tool-btn hs-open-btn" data-id="${h.id}">详情</button>
+                    <button class="tool-btn hs-cmd-btn" data-id="${h.id}">命令</button>
+                    <button class="tool-btn danger hs-del-btn" data-id="${h.id}">删除</button>
+                </div>
+            </div>`;
+        }).join('');
+
+        grid.querySelectorAll('.hs-open-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); showHostDetail(b.dataset.id); }));
+        grid.querySelectorAll('.hs-cmd-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); showInstallCommand(b.dataset.id); }));
+        grid.querySelectorAll('.hs-del-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); deleteHost(b.dataset.id); }));
+        grid.querySelectorAll('.hs-card').forEach(c => c.addEventListener('click', () => showHostDetail(c.dataset.id)));
+    }
+
+    async function deleteHost(id) {
+        const host = hsHosts.find(x => String(x.id) === String(id));
+        if (!host) return;
+        const ok = await showConfirm(`确定删除主机「${host.name}」吗？其历史监控记录将一并清除。`, '删除主机');
+        if (!ok) return;
+        try {
+            const res = await fetch('/api/host-status/hosts/' + id, { method: 'DELETE' });
+            if (!res.ok) throw new Error(await res.text());
+            setStatus('✅ 已删除主机');
+            loadHostStatus();
+        } catch (err) {
+            console.error('删除主机失败:', err);
+            setStatus('❌ 删除失败：' + err.message);
+        }
+    }
+
+    function showInstallCommand(id) {
+        const host = hsHosts.find(x => String(x.id) === String(id));
+        if (!host) return;
+        const origin = window.location.origin;
+        const cmd = `curl -fsSL "${origin}/host-agent.sh" -o /tmp/host-agent.sh && BASE_URL="${origin}" AGENT_KEY="${host.agent_key}" bash /tmp/host-agent.sh`;
+        document.getElementById('hsCmdText').value = cmd;
+        document.getElementById('hsCmdModal').classList.add('show');
+    }
+
+    function hsOpenAddModal() {
+        document.getElementById('hsAddName').value = '';
+        document.getElementById('hsAddModal').classList.add('show');
+        setTimeout(() => document.getElementById('hsAddName').focus(), 50);
+    }
+
+    async function hsConfirmAdd() {
+        const name = document.getElementById('hsAddName').value.trim();
+        if (!name) { setStatus('❌ 请输入主机名称'); return; }
+        try {
+            const res = await fetch('/api/host-status/hosts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name })
+            });
+            if (!res.ok) throw new Error(await res.text());
+            const data = await res.json();
+            document.getElementById('hsAddModal').classList.remove('show');
+            await loadHostStatus();
+            showInstallCommand(data.host.id);
+        } catch (err) {
+            console.error('添加主机失败:', err);
+            setStatus('❌ 添加失败：' + err.message);
+        }
+    }
+
+    async function showHostDetail(id) {
+        hsCurrentId = id;
+        // 关注：上报临时提速到 2 秒
+        try { await fetch('/api/host-status/hosts/' + id + '/focus', { method: 'POST' }); } catch (e) { /* 忽略 */ }
+        document.getElementById('hsDetailModal').classList.add('show');
+        await hsLoadDetail();
+    }
+
+    async function hsLoadDetail() {
+        if (!hsCurrentId) return;
+        try {
+            const res = await fetch('/api/host-status/hosts/' + hsCurrentId + '/detail');
+            if (!res.ok) throw new Error(await res.text());
+            hsDetailData = await res.json();
+            renderHsDetail();
+        } catch (err) {
+            console.error('获取主机详情失败:', err);
+            setStatus('❌ 详情加载失败：' + err.message);
+        }
+    }
+
+    function renderHsDetail() {
+        const d = hsDetailData;
+        if (!d) return;
+        const h = d.host;
+        document.getElementById('hsDetailTitle').textContent = `🖥️ ${h.name || '主机详情'}`;
+
+        const memPct = hsNum(h.mem_usage);
+        const info = [
+            ['主机名', h.hostname || '-'],
+            ['IP 地址', h.ip || '-'],
+            ['操作系统', h.os || '-'],
+            ['内核 / 架构', `${h.kernel || '-'} / ${h.arch || '-'}`],
+            ['CPU', `${h.cpu_model || '-'}（${hsNum(h.cpu_cores)} 核）`],
+            ['CPU 使用率', hsNum(h.cpu_usage) + '%'],
+            ['内存', `${hsFmtMemKB(h.mem_used)} / ${hsFmtMemKB(h.mem_total)}（${memPct}%）`],
+            ['Swap', `${hsFmtMemKB(h.swap_used)} / ${hsFmtMemKB(h.swap_total)}`],
+            ['负载（1/5/15）', `${h.load_1 || '-'} / ${h.load_5 || '-'} / ${h.load_15 || '-'}`],
+            ['进程 / 在线用户', `${hsNum(h.processes)} / ${hsNum(h.login_users)}`],
+            ['运行时长', hsFmtUptime(h.uptime)],
+            ['最后上报', hsTimeText(h.last_report_at)]
+        ];
+        document.getElementById('hsDetailGrid').innerHTML = info.map(([k, v]) =>
+            `<div class="hs-info-item"><span class="hs-info-label">${k}</span><span class="hs-info-value">${escapeHtml(String(v))}</span></div>`
+        ).join('');
+
+        document.getElementById('hsRealtime').innerHTML =
+            `<div class="hs-rt-item"><span>当前下行</span><b class="lg-rx">${d.current.rx_mbps} Mbps</b></div>
+             <div class="hs-rt-item"><span>当前上行</span><b class="lg-tx">${d.current.tx_mbps} Mbps</b></div>`;
+
+        const disks = d.disks || [];
+        document.getElementById('hsDisks').innerHTML = disks.length
+            ? `<h3>磁盘挂载（${disks.length}）</h3><div class="hs-disk-list">` + disks.map(dk => {
+                const pct = hsNum(dk.usage);
+                const c = pct >= 90 ? '#f56c6c' : pct >= 75 ? '#e6a23c' : '#67c23a';
+                return `<div class="hs-disk">
+                    <div class="hs-disk-top"><span>${escapeHtml(dk.mount)}</span><b style="color:${c}">${pct}%</b></div>
+                    <div class="hs-disk-bar"><i style="width:${Math.min(100, pct)}%;background:${c}"></i></div>
+                    <div class="hs-disk-size">${hsFmtBytesGB(dk.used)} / ${hsFmtBytesGB(dk.total)}</div>
+                </div>`;
+            }).join('') + '</div>'
+            : '<h3>磁盘挂载</h3><div class="hs-empty">暂无磁盘数据</div>';
+
+        const winOrder = ['1h', '24h', '7d', '15d', '30d'];
+        document.getElementById('hsTrafficTbody').innerHTML = winOrder.map(k => {
+            const w = d.windows[k];
+            if (!w) return '';
+            return `<tr>
+                <td>${w.label}</td>
+                <td>${w.rx_gb} GB</td><td>${w.tx_gb} GB</td><td>${w.total_gb} GB</td>
+                <td>${w.rx_peak_mbps} Mbps</td><td>${w.tx_peak_mbps} Mbps</td>
+                <td>${w.rx_avg_mbps} Mbps</td><td>${w.tx_avg_mbps} Mbps</td>
+            </tr>`;
+        }).join('');
+
+        drawHsChart();
+    }
+
+    function drawHsChart() {
+        const svg = document.getElementById('hsChartSvg');
+        if (!svg || !hsDetailData) return;
+        const w = 800, hgt = 260, padL = 48, padR = 16, padT = 16, padB = 28;
+        const win = hsDetailData.windows[hsChartKey];
+        const pts = win && win.points ? win.points : [];
+        const maxV = Math.max(1, ...pts.map(p => Math.max(p.rx, p.tx)));
+        const innerW = w - padL - padR, innerH = hgt - padT - padB;
+
+        let html = '';
+        for (let i = 0; i <= 4; i++) {
+            const y = padT + innerH * i / 4;
+            const val = maxV * (4 - i) / 4;
+            html += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#ebeef5" stroke-width="1"/>`;
+            html += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="#909399">${val.toFixed(1)}</text>`;
+        }
+        if (pts.length < 2) {
+            html += `<text x="${w / 2}" y="${hgt / 2}" text-anchor="middle" font-size="13" fill="#909399">暂无足够历史数据</text>`;
+            svg.innerHTML = html;
+            return;
+        }
+        const x = i => padL + innerW * i / (pts.length - 1);
+        const y = v => padT + innerH * (1 - Math.min(1, v / maxV));
+        const line = (key, color) => {
+            const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
+            return `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+        };
+        html += line('rx', '#409eff') + line('tx', '#67c23a');
+        svg.innerHTML = html;
+    }
+
+    function hsCloseDetail() {
+        if (hsCurrentId) {
+            const id = hsCurrentId;
+            fetch('/api/host-status/hosts/' + id + '/unfocus', { method: 'POST' }).catch(() => {});
+        }
+        hsCurrentId = null;
+        hsDetailData = null;
+        document.getElementById('hsDetailModal').classList.remove('show');
+    }
+
+    function initHostStatusModule() {
+        const addBtn = document.getElementById('hsAddBtn');
+        if (addBtn) addBtn.addEventListener('click', hsOpenAddModal);
+        const refreshBtn = document.getElementById('hsRefreshBtn');
+        if (refreshBtn) refreshBtn.addEventListener('click', loadHostStatus);
+
+        document.getElementById('hsAddConfirm').addEventListener('click', hsConfirmAdd);
+        document.getElementById('hsAddCancel').addEventListener('click', () => document.getElementById('hsAddModal').classList.remove('show'));
+        document.getElementById('hsAddClose').addEventListener('click', () => document.getElementById('hsAddModal').classList.remove('show'));
+
+        document.getElementById('hsCmdClose').addEventListener('click', () => document.getElementById('hsCmdModal').classList.remove('show'));
+        document.getElementById('hsCmdCancel').addEventListener('click', () => document.getElementById('hsCmdModal').classList.remove('show'));
+        document.getElementById('hsCmdCopy').addEventListener('click', () => {
+            const ta = document.getElementById('hsCmdText');
+            ta.select();
+            document.execCommand('copy');
+            setStatus('✅ 安装命令已复制');
+            setTimeout(() => setStatus(''), 1500);
+        });
+
+        document.getElementById('hsDetailClose').addEventListener('click', hsCloseDetail);
+
+        document.getElementById('hsDetailModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) hsCloseDetail(); });
+        document.getElementById('hsCmdModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('show'); });
+        document.getElementById('hsAddModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('show'); });
+
+        document.querySelectorAll('.hs-chart-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.hs-chart-tab').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                hsChartKey = tab.dataset.chart;
+                drawHsChart();
+            });
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (document.getElementById('hsDetailModal').classList.contains('show')) hsCloseDetail();
+                document.getElementById('hsCmdModal').classList.remove('show');
+                document.getElementById('hsAddModal').classList.remove('show');
+            }
+        });
+
+        window.addEventListener('beforeunload', () => {
+            if (hsCurrentId) fetch('/api/host-status/hosts/' + hsCurrentId + '/unfocus', { method: 'POST', keepalive: true });
+        });
+    }
+
     // ===== 辅助工具子导航切换 =====
     document.querySelectorAll('.memo-sub-tab').forEach(tab => {
         tab.addEventListener('click', () => {
@@ -12239,6 +12557,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (panel) panel.classList.add('active');
             if (subview === 'network-quote') loadQuoteTags();
             if (subview === 'memos') loadMemoTags();
+            if (subview === 'host-status') loadHostStatus();
+            if (subview !== 'host-status') hsCloseDetail();
         });
     });
 
