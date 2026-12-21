@@ -165,7 +165,7 @@ collect() {
   "tx_bytes": "$tx",
   "processes": "$processes",
   "login_users": "$login_users",
-  "disks": [$disks_json]
+  "disks": $disks_json
 }
 JSON
 }
