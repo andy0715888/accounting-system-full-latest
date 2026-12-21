@@ -12239,10 +12239,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function hsNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 
-    // 国家/地区两位代码转 emoji 国旗；无代码返回空串
-    function hsFlagEmoji(code) {
+    // 国家/地区两位代码转图片国旗（Windows 不渲染旗帜 emoji，故用 CDN 图片）；无代码返回空串
+    function hsFlagHtml(code) {
         if (!code) return '';
-        return String(code).toUpperCase().replace(/[A-Z]/g, ch => String.fromCodePoint(ch.charCodeAt(0) + 127397));
+        const c = String(code).trim().toUpperCase();
+        if (!/^[A-Z]{2}$/.test(c)) return '';
+        return `<img class="hs-flag" src="https://flagcdn.com/w40/${c.toLowerCase()}.png" alt="${c}" title="${c}" onerror="this.remove()" />`;
     }
 
     function hsFmtBytesGB(bytes) {
@@ -12318,7 +12320,6 @@ document.addEventListener('DOMContentLoaded', function() {
             const memColor = memPct >= 90 ? '#f56c6c' : memPct >= 75 ? '#e6a23c' : '#67c23a';
             const diskColor = diskPct >= 90 ? '#f56c6c' : diskPct >= 75 ? '#e6a23c' : '#67c23a';
             const addr = h.ip || h.hostname || '未上报';
-            const flag = hsFlagEmoji(h.country);
             return `
             <div class="hs-card ${online ? 'online' : 'offline'}" data-id="${h.id}">
                 <div class="hs-card-head">
@@ -12326,7 +12327,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <span class="hs-card-name">${escapeHtml(h.name)}</span>
                     <span class="hs-card-status">${online ? '在线' : '离线'}</span>
                 </div>
-                <div class="hs-card-addr">🌐 ${flag} ${escapeHtml(addr)}</div>
+                <div class="hs-card-addr">${hsFlagHtml(h.country)} ${escapeHtml(addr)}</div>
                 <div class="hs-card-metrics">
                     <div class="hs-metric"><span>CPU</span><b>${cpuPct}%</b></div>
                     <div class="hs-metric"><span>内存</span><b style="color:${memColor}">${memPct}%</b></div>
@@ -12436,7 +12437,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const memPct = hsNum(h.mem_usage);
         const info = [
             ['主机名', h.hostname || '-'],
-            ['IP 地址', `${hsFlagEmoji(h.country)} ${h.ip || '-'}${h.country_name ? '（' + h.country_name + '）' : ''}`],
+            ['IP 地址', `${hsFlagHtml(h.country)} ${escapeHtml(h.ip || '-')}${h.country_name ? '（' + escapeHtml(h.country_name) + '）' : ''}`, true],
             ['操作系统', h.os || '-'],
             ['内核 / 架构', `${h.kernel || '-'} / ${h.arch || '-'}`],
             ['CPU', `${h.cpu_model || '-'}（${hsNum(h.cpu_cores)} 核）`],
@@ -12448,8 +12449,8 @@ document.addEventListener('DOMContentLoaded', function() {
             ['运行时长', hsFmtUptime(h.uptime)],
             ['最后上报', hsTimeText(h.last_report_at)]
         ];
-        document.getElementById('hsDetailGrid').innerHTML = info.map(([k, v]) =>
-            `<div class="hs-info-item"><span class="hs-info-label">${k}</span><span class="hs-info-value">${escapeHtml(String(v))}</span></div>`
+        document.getElementById('hsDetailGrid').innerHTML = info.map(([k, v, raw]) =>
+            `<div class="hs-info-item"><span class="hs-info-label">${k}</span><span class="hs-info-value">${raw ? v : escapeHtml(String(v))}</span></div>`
         ).join('');
 
         document.getElementById('hsRealtime').innerHTML =
