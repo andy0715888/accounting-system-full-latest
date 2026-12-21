@@ -68,7 +68,8 @@
     <nav class="top-menu">
         <ul class="menu">
             <li class="menu-item active" data-view="table"><span>📋</span> 网络信息</li>
-            <li class="menu-item" data-view="hosts"><span>🖥️</span> 主机管理</li>
+            <li class="menu-item" data-view="hosts"><span>🔌</span> 联机搭建</li>
+            <li class="menu-item" data-view="host-status"><span>📡</span> 主机状态</li>
             <li class="menu-item" data-view="memos"><span>🧰</span> 辅助工具</li>
             <li class="menu-item" data-view="stats"><span>📈</span> 财务统计</li>
             <li class="menu-item" data-view="settings"><span>⚙️</span> 系统设置</li>
@@ -282,7 +283,6 @@
                 <div class="memo-sub-nav">
                     <div class="memo-sub-tab active" data-subview="memos">📝 备忘记录</div>
                     <div class="memo-sub-tab" data-subview="network-quote">💻 网络报价</div>
-                    <div class="memo-sub-tab" data-subview="host-status">🖥️ 主机状态</div>
                 </div>
                 <div id="subview-memos" class="memo-sub-panel active">
                     <div class="memo-tab-bar-container">
@@ -383,19 +383,19 @@
                         <div style="text-align:center;color:#999;padding:60px 0;font-size:14px;">请从上方选择一个标签开始使用网络报价</div>
                     </div>
                 </div>
-                <div id="subview-host-status" class="memo-sub-panel">
-                    <div class="hs-toolbar">
-                        <div class="toolbar-left">
-                            <span class="hs-toolbar-tip">添加服务器后复制安装命令到目标 VPS 执行，即可在此查看实时状态；点开详情时自动提速上报。</span>
-                        </div>
-                        <div class="toolbar-right">
-                            <button class="tool-btn" id="hsRefreshBtn">🔄 刷新</button>
-                            <button class="tool-btn primary" id="hsAddBtn">➕ 添加主机</button>
-                        </div>
+            </div>
+            <div id="view-host-status" class="view-panel">
+                <div class="hs-toolbar">
+                    <div class="toolbar-left">
+                        <span class="hs-toolbar-tip">添加服务器后复制安装命令到目标 VPS 执行，即可在此查看实时状态；点开详情时自动提速上报。</span>
                     </div>
-                    <div class="hs-card-grid" id="hsCardGrid">
-                        <div class="hs-empty">暂无主机，点击右上角「添加主机」开始监控</div>
+                    <div class="toolbar-right">
+                        <button class="tool-btn" id="hsRefreshBtn">🔄 刷新</button>
+                        <button class="tool-btn primary" id="hsAddBtn">➕ 添加主机</button>
                     </div>
+                </div>
+                <div class="hs-card-grid" id="hsCardGrid">
+                    <div class="hs-empty">暂无主机，点击右上角「添加主机」开始监控</div>
                 </div>
             </div>
             <div id="view-stats" class="view-panel">
