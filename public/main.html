@@ -282,6 +282,7 @@
                 <div class="memo-sub-nav">
                     <div class="memo-sub-tab active" data-subview="memos">📝 备忘记录</div>
                     <div class="memo-sub-tab" data-subview="network-quote">💻 网络报价</div>
+                    <div class="memo-sub-tab" data-subview="host-status">🖥️ 主机状态</div>
                 </div>
                 <div id="subview-memos" class="memo-sub-panel active">
                     <div class="memo-tab-bar-container">
@@ -380,6 +381,20 @@
                     </div>
                     <div class="quote-grid-container" id="quoteGridContainer" tabindex="0" style="outline:none;">
                         <div style="text-align:center;color:#999;padding:60px 0;font-size:14px;">请从上方选择一个标签开始使用网络报价</div>
+                    </div>
+                </div>
+                <div id="subview-host-status" class="memo-sub-panel">
+                    <div class="hs-toolbar">
+                        <div class="toolbar-left">
+                            <span class="hs-toolbar-tip">添加服务器后复制安装命令到目标 VPS 执行，即可在此查看实时状态；点开详情时自动提速上报。</span>
+                        </div>
+                        <div class="toolbar-right">
+                            <button class="tool-btn" id="hsRefreshBtn">🔄 刷新</button>
+                            <button class="tool-btn primary" id="hsAddBtn">➕ 添加主机</button>
+                        </div>
+                    </div>
+                    <div class="hs-card-grid" id="hsCardGrid">
+                        <div class="hs-empty">暂无主机，点击右上角「添加主机」开始监控</div>
                     </div>
                 </div>
             </div>
@@ -1114,6 +1129,83 @@
                     <button class="tool-btn primary" id="saveFileEditBtn">💾 保存</button>
                 </div>
                 <textarea id="fileEditContent" style="width:100%;height:500px;font-family:Consolas,Monaco,monospace;font-size:13px;line-height:1.5;padding:12px;border:1px solid #dcdfe6;border-radius:4px;resize:vertical;background:#fafafa;outline:none;"></textarea>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主机状态详情弹窗 -->
+    <div class="modal-overlay" id="hsDetailModal">
+        <div class="modal hs-detail-modal">
+            <div class="modal-header">
+                <h2 id="hsDetailTitle">🖥️ 主机详情</h2>
+                <button class="modal-close" id="hsDetailClose">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="hs-detail-grid" id="hsDetailGrid"></div>
+                <div class="hs-realtime" id="hsRealtime"></div>
+                <div class="hs-disks" id="hsDisks"></div>
+                <div class="hs-traffic">
+                    <h3>流量与带宽（分时间窗口）</h3>
+                    <table class="hs-traffic-table" id="hsTrafficTable">
+                        <thead>
+                            <tr>
+                                <th>窗口</th><th>下行 GB</th><th>上行 GB</th><th>合计 GB</th>
+                                <th>下行峰值 Mbps</th><th>上行峰值 Mbps</th><th>下行平均 Mbps</th><th>上行平均 Mbps</th>
+                            </tr>
+                        </thead>
+                        <tbody id="hsTrafficTbody"></tbody>
+                    </table>
+                </div>
+                <div class="hs-chart">
+                    <div class="hs-chart-tabs">
+                        <button class="hs-chart-tab active" data-chart="1h">近1小时</button>
+                        <button class="hs-chart-tab" data-chart="24h">近24小时</button>
+                        <button class="hs-chart-tab" data-chart="7d">近7天</button>
+                    </div>
+                    <div class="hs-chart-legend">
+                        <span class="lg-rx">● 下行 Mbps</span>
+                        <span class="lg-tx">● 上行 Mbps</span>
+                    </div>
+                    <svg class="hs-chart-svg" id="hsChartSvg" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主机状态安装命令弹窗 -->
+    <div class="modal-overlay" id="hsCmdModal">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h2>📋 安装命令</h2>
+                <button class="modal-close" id="hsCmdClose">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="import-desc">在目标 VPS 上粘贴执行以下命令即可安装监控 Agent：</p>
+                <textarea id="hsCmdText" class="hs-cmd-text" readonly></textarea>
+                <div class="modal-actions">
+                    <button class="tool-btn" id="hsCmdCancel">关闭</button>
+                    <button class="tool-btn primary" id="hsCmdCopy">📋 复制命令</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 添加主机弹窗 -->
+    <div class="modal-overlay" id="hsAddModal">
+        <div class="modal modal-sm">
+            <div class="modal-header">
+                <h2>➕ 添加监控主机</h2>
+                <button class="modal-close" id="hsAddClose">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="input-group">
+                    <label>主机名称（备注用，便于区分）</label>
+                    <input type="text" id="hsAddName" placeholder="例如：东京 VPS / 大阪网关" />
+                </div>
+                <div class="modal-actions">
+                    <button class="tool-btn" id="hsAddCancel">取消</button>
+                    <button class="tool-btn primary" id="hsAddConfirm">生成安装命令</button>
+                </div>
             </div>
         </div>
     </div>
