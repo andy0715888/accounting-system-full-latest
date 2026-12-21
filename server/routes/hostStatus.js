@@ -192,9 +192,14 @@ const WINDOWS = [
 const BYTES_PER_GB = 1024 * 1024 * 1024;
 
 function parseDisks(v) {
-    if (Array.isArray(v)) return v;
-    if (!v) return [];
-    try { const j = JSON.parse(v); return Array.isArray(j) ? j : []; } catch (e) { return []; }
+    let arr;
+    if (Array.isArray(v)) arr = v;
+    else if (!v) return [];
+    else { try { arr = JSON.parse(v); } catch (e) { return []; } }
+    if (!Array.isArray(arr)) return [];
+    // 兼容旧版 Agent 双层嵌套：[[{...}]] → [{...}]
+    if (arr.length === 1 && Array.isArray(arr[0])) arr = arr[0];
+    return arr.filter(d => d && typeof d === 'object' && !Array.isArray(d));
 }
 
 // 由一段历史快照计算流量(GB)与带宽(Mbps)，并降采样出趋势点
