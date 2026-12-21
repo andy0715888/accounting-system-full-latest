@@ -12233,10 +12233,17 @@ document.addEventListener('DOMContentLoaded', function() {
     let hsHosts = [];
     let hsCurrentId = null;
     let hsDetailData = null;
-    let hsChartKey = '1h';
+    // 当前查看的时间窗口：type=preset 用预设 key，type=custom 用自定义起止
+    let hsRange = { type: 'preset', key: '1h' };
     const HS_ONLINE_LIMIT = 90; // 在线判定阈值（秒）
 
     function hsNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
+    // 国家/地区两位代码转 emoji 国旗；无代码返回空串
+    function hsFlagEmoji(code) {
+        if (!code) return '';
+        return String(code).toUpperCase().replace(/[A-Z]/g, ch => String.fromCodePoint(ch.charCodeAt(0) + 127397));
+    }
 
     function hsFmtBytesGB(bytes) {
         const gb = hsNum(bytes) / (1024 * 1024 * 1024);
@@ -12269,6 +12276,21 @@ document.addEventListener('DOMContentLoaded', function() {
         return String(s);
     }
 
+    // 当前选中窗口的指标：预设取 windows[key]，自定义取 custom
+    function hsCurrentWin() {
+        if (!hsDetailData) return null;
+        if (hsRange.type === 'custom') return hsDetailData.custom;
+        return hsDetailData.windows ? hsDetailData.windows[hsRange.key] : null;
+    }
+
+    // 同步窗口切换按钮的激活态
+    function hsSyncActiveTab() {
+        document.querySelectorAll('.hs-chart-tab[data-chart]').forEach(t =>
+            t.classList.toggle('active', hsRange.type === 'preset' && t.dataset.chart === hsRange.key));
+        const cust = document.getElementById('hsCustomApply');
+        if (cust) cust.classList.toggle('active', hsRange.type === 'custom');
+    }
+
     async function loadHostStatus() {
         const grid = document.getElementById('hsCardGrid');
         if (!grid) return;
@@ -12296,6 +12318,7 @@ document.addEventListener('DOMContentLoaded', function() {
             const memColor = memPct >= 90 ? '#f56c6c' : memPct >= 75 ? '#e6a23c' : '#67c23a';
             const diskColor = diskPct >= 90 ? '#f56c6c' : diskPct >= 75 ? '#e6a23c' : '#67c23a';
             const addr = h.ip || h.hostname || '未上报';
+            const flag = hsFlagEmoji(h.country);
             return `
             <div class="hs-card ${online ? 'online' : 'offline'}" data-id="${h.id}">
                 <div class="hs-card-head">
@@ -12303,7 +12326,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     <span class="hs-card-name">${escapeHtml(h.name)}</span>
                     <span class="hs-card-status">${online ? '在线' : '离线'}</span>
                 </div>
-                <div class="hs-card-addr">🌐 ${escapeHtml(addr)}</div>
+                <div class="hs-card-addr">🌐 ${flag} ${escapeHtml(addr)}</div>
                 <div class="hs-card-metrics">
                     <div class="hs-metric"><span>CPU</span><b>${cpuPct}%</b></div>
                     <div class="hs-metric"><span>内存</span><b style="color:${memColor}">${memPct}%</b></div>
@@ -12390,7 +12413,11 @@ document.addEventListener('DOMContentLoaded', function() {
     async function hsLoadDetail() {
         if (!hsCurrentId) return;
         try {
-            const res = await fetch('/api/host-status/hosts/' + hsCurrentId + '/detail');
+            let url = '/api/host-status/hosts/' + hsCurrentId + '/detail';
+            if (hsRange.type === 'custom' && hsRange.from && hsRange.to) {
+                url += `?from=${encodeURIComponent(hsRange.from)}&to=${encodeURIComponent(hsRange.to)}`;
+            }
+            const res = await fetch(url);
             if (!res.ok) throw new Error(await res.text());
             hsDetailData = await res.json();
             renderHsDetail();
@@ -12409,7 +12436,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const memPct = hsNum(h.mem_usage);
         const info = [
             ['主机名', h.hostname || '-'],
-            ['IP 地址', h.ip || '-'],
+            ['IP 地址', `${hsFlagEmoji(h.country)} ${h.ip || '-'}${h.country_name ? '（' + h.country_name + '）' : ''}`],
             ['操作系统', h.os || '-'],
             ['内核 / 架构', `${h.kernel || '-'} / ${h.arch || '-'}`],
             ['CPU', `${h.cpu_model || '-'}（${hsNum(h.cpu_cores)} 核）`],
@@ -12431,29 +12458,26 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const disks = d.disks || [];
         document.getElementById('hsDisks').innerHTML = disks.length
-            ? `<h3>磁盘挂载（${disks.length}）</h3><div class="hs-disk-list">` + disks.map(dk => {
+            ? `<h3>磁盘（${disks.length}）</h3><div class="hs-disk-list">` + disks.map(dk => {
                 const pct = hsNum(dk.usage);
                 const c = pct >= 90 ? '#f56c6c' : pct >= 75 ? '#e6a23c' : '#67c23a';
                 return `<div class="hs-disk">
-                    <div class="hs-disk-top"><span>${escapeHtml(dk.mount)}</span><b style="color:${c}">${pct}%</b></div>
+                    <div class="hs-disk-top"><b style="color:${c}">${pct}%</b></div>
                     <div class="hs-disk-bar"><i style="width:${Math.min(100, pct)}%;background:${c}"></i></div>
                     <div class="hs-disk-size">${hsFmtBytesGB(dk.used)} / ${hsFmtBytesGB(dk.total)}</div>
                 </div>`;
             }).join('') + '</div>'
-            : '<h3>磁盘挂载</h3><div class="hs-empty">暂无磁盘数据</div>';
+            : '<h3>磁盘</h3><div class="hs-empty">暂无磁盘数据</div>';
 
-        const winOrder = ['1h', '24h', '7d', '15d', '30d'];
-        document.getElementById('hsTrafficTbody').innerHTML = winOrder.map(k => {
-            const w = d.windows[k];
-            if (!w) return '';
-            return `<tr>
-                <td>${w.label}</td>
-                <td>${w.rx_gb} GB</td><td>${w.tx_gb} GB</td><td>${w.total_gb} GB</td>
-                <td>${w.rx_peak_mbps} Mbps</td><td>${w.tx_peak_mbps} Mbps</td>
-                <td>${w.rx_avg_mbps} Mbps</td><td>${w.tx_avg_mbps} Mbps</td>
-            </tr>`;
-        }).join('');
+        const win = hsCurrentWin();
+        document.getElementById('hsTrafficTbody').innerHTML = win ? `<tr>
+            <td>${win.label}</td>
+            <td>${win.rx_gb} GB</td><td>${win.tx_gb} GB</td><td>${win.total_gb} GB</td>
+            <td>${win.rx_peak_mbps} Mbps</td><td>${win.tx_peak_mbps} Mbps</td>
+            <td>${win.rx_avg_mbps} Mbps</td><td>${win.tx_avg_mbps} Mbps</td>
+        </tr>` : '<tr><td colspan="8" class="hs-empty">该区间暂无数据</td></tr>';
 
+        hsSyncActiveTab();
         drawHsChart();
     }
 
@@ -12461,7 +12485,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const svg = document.getElementById('hsChartSvg');
         if (!svg || !hsDetailData) return;
         const w = 800, hgt = 260, padL = 48, padR = 16, padT = 16, padB = 28;
-        const win = hsDetailData.windows[hsChartKey];
+        const win = hsCurrentWin();
         const pts = win && win.points ? win.points : [];
         const maxV = Math.max(1, ...pts.map(p => Math.max(p.rx, p.tx)));
         const innerW = w - padL - padR, innerH = hgt - padT - padB;
@@ -12524,13 +12548,25 @@ document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('hsCmdModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('show'); });
         document.getElementById('hsAddModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('show'); });
 
-        document.querySelectorAll('.hs-chart-tab').forEach(tab => {
+        document.querySelectorAll('.hs-chart-tab[data-chart]').forEach(tab => {
             tab.addEventListener('click', () => {
-                document.querySelectorAll('.hs-chart-tab').forEach(t => t.classList.remove('active'));
-                tab.classList.add('active');
-                hsChartKey = tab.dataset.chart;
-                drawHsChart();
+                hsRange = { type: 'preset', key: tab.dataset.chart };
+                renderHsDetail();
             });
+        });
+
+        const custApply = document.getElementById('hsCustomApply');
+        if (custApply) custApply.addEventListener('click', async () => {
+            const fromEl = document.getElementById('hsFromDate');
+            const toEl = document.getElementById('hsToDate');
+            const from = (fromEl && fromEl.value) || '';
+            const to = (toEl && toEl.value) || '';
+            if (!from || !to) { setStatus('❌ 请选择起止日期'); return; }
+            if (to < from) { setStatus('❌ 结束日期不能早于开始日期'); return; }
+            const days = Math.round((Date.parse(to + 'T23:59:59') - Date.parse(from + 'T00:00:00')) / 86400000);
+            if (days > 30) { setStatus('❌ 自定义范围最大支持 30 天'); return; }
+            hsRange = { type: 'custom', from: from + ' 00:00:00', to: to + ' 23:59:59' };
+            await hsLoadDetail();
         });
 
         document.addEventListener('keydown', (e) => {
