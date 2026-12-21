@@ -104,6 +104,15 @@ collect() {
     processes=$(ps -e --no-headers 2>/dev/null | wc -l)
     login_users=$(who 2>/dev/null | wc -l)
 
+    # 探测本机公网出口 IP（多源兜底；失败留空，由后端用来源 IP 兜底）
+    local public_ip=""
+    local ip_src
+    for ip_src in "https://api.ipify.org" "https://ifconfig.me/ip" "https://ip.sb"; do
+        public_ip=$(curl -s -m 4 "$ip_src" 2>/dev/null | tr -d '[:space:]')
+        if echo "$public_ip" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9a-fA-F:]+$'; then break; fi
+        public_ip=""
+    done
+
     local os_pretty kernel arch
     if [ -r /etc/os-release ]; then
         os_pretty=$(grep -m1 '^PRETTY_NAME=' /etc/os-release | cut -d= -f2- | tr -d '"')
@@ -112,20 +121,22 @@ collect() {
     kernel=$(uname -r)
     arch=$(uname -m)
 
-    # 真实磁盘挂载点（块设备/常见文件系统），df -P 逐行解析
+    # 真实磁盘挂载点：df -P 列固定为 Filesystem/Blocks/Used/Avail/Use%/Mount
     local disks_json=""
-    while read -r fs fstype total used avail pct mount; do
-        case "$fstype" in
-            tmpfs|devtmpfs|efivarfs|debugfs|configfs|cgroup|cgroup2|sysfs|procfs|securityfs|pstore|bpf|tracefs|fusectl|mqueue|hugetlbfs|autofs|ramfs|nsfs|overlay) ;;
-            *)
-                local total_b=$total used_b=$used
-                local u_pct=0
-                if [ "$total_b" -gt 0 ]; then u_pct=$(( used_b * 100 / total_b )); fi
-                local entry="{\"mount\":\"$mount\",\"total\":$total_b,\"used\":$used_b,\"usage\":$u_pct}"
-                disks_json="${disks_json}${disks_json:+,}$entry"
-                ;;
-        esac
-    done < <(df -P -B1 2>/dev/null | tail -n +2)
+    disks_json=$(df -P -B1 -x tmpfs -x devtmpfs -x squashfs 2>/dev/null | tail -n +2 | awk '
+        BEGIN{ first=1; printf "[" }
+        {
+            mount=$6; total=$2+0; used=$3+0
+            if (total<=0) next
+            if (mount=="" || mount ~ /^\/(proc|sys|dev|run)/) next
+            gsub(/"/, "", mount)
+            usage=sprintf("%.1f", used*100/total)
+            obj="{\"mount\":\""mount"\",\"total\":"total",\"used\":"used",\"usage\":"usage"}"
+            if (!first) printf ","
+            first=0
+            printf "%s", obj
+        }
+        END{ printf "]" }')
     [ -z "$disks_json" ] && disks_json="[]"
 
     local cpu_use; cpu_use=$(cpu_usage)
@@ -133,6 +144,7 @@ collect() {
     cat <<JSON
 {
   "hostname": "$(hostname)",
+  "ip": "$public_ip",
   "os": "$os_pretty",
   "kernel": "$kernel",
   "arch": "$arch",
