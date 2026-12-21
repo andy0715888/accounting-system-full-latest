@@ -29,6 +29,32 @@ function validIp(v) {
     return /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || /^[0-9a-fA-F:]+$/.test(s);
 }
 
+// IP 归属地查询（带 24h 内存缓存，避免重复请求）；返回 { code, name }，失败返回 null
+const geoCache = new Map();
+async function lookupGeo(ip) {
+    const now = Date.now();
+    const cached = geoCache.get(ip);
+    if (cached && now - cached.ts < 24 * 3600 * 1000) return cached.data;
+    try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        const resp = await fetch(`https://ipinfo.io/${encodeURIComponent(ip)}/json`, {
+            signal: ctrl.signal,
+            headers: { 'Accept': 'application/json' }
+        });
+        clearTimeout(timer);
+        if (!resp.ok) return null;
+        const j = await resp.json();
+        const code = String(j.country || '').trim();
+        if (!code) return null;
+        const data = { code, name: String(j.region || j.city || '').trim() };
+        geoCache.set(ip, { ts: now, data });
+        return data;
+    } catch (e) {
+        return null;
+    }
+}
+
 // 数值兜底：非有限数字返回 0
 function num(v) {
     const n = Number(v);
@@ -241,6 +267,13 @@ router.post('/report', async (req, res) => {
         const reportedIp = validIp(b.ip) ? str(b.ip) : str(ip);
         const disks = parseDisks(b.disks);
 
+        // 归属地：IP 变化或缺失时查询并缓存；保留上次国家/地区
+        let geoCode = str(host.country), geoName = str(host.country_name);
+        if ((!geoCode || host.ip !== reportedIp) && validIp(reportedIp)) {
+            const g = await lookupGeo(reportedIp);
+            if (g) { geoCode = g.code; geoName = g.name; }
+        }
+
         // 根分区磁盘（兼容旧字段 disk_total/used/usage）
         const root = disks.find(d => d.mount === '/') || disks[0] || {};
         const diskTotal = num(root.total != null ? root.total : b.disk_total);
@@ -255,6 +288,7 @@ router.post('/report', async (req, res) => {
             disk_total = ?, disk_used = ?, disk_usage = ?,
             load_1 = ?, load_5 = ?, load_15 = ?, uptime = ?,
             net_iface = ?, processes = ?, login_users = ?,
+            country = ?, country_name = ?,
             last_report_at = datetime('now','localtime')
             WHERE id = ?`, [
             str(b.hostname), reportedIp, str(b.os), str(b.kernel), str(b.arch),
@@ -264,6 +298,7 @@ router.post('/report', async (req, res) => {
             diskTotal, diskUsed, diskUsage,
             str(b.load_1), str(b.load_5), str(b.load_15), num(b.uptime),
             str(b.net_iface), num(b.processes), num(b.login_users),
+            geoCode, geoName,
             host.id
         ]);
 
@@ -332,13 +367,34 @@ router.get('/hosts/:id/detail', requireAuth, async (req, res) => {
             windows[w.key] = { label: w.label, ...summarizeMetrics(rows, w.bucket) };
         }
 
+        // 自定义区间（≤30 天）：前端传 from / to（本地时间 YYYY-MM-DD[ HH:MM:SS]）
+        let custom = null;
+        const fromRaw = String(req.query.from || '').trim();
+        const toRaw = String(req.query.to || '').trim();
+        if (fromRaw && toRaw) {
+            const t0 = Date.parse(fromRaw.replace(' ', 'T'));
+            const t1 = Date.parse(toRaw.replace(' ', 'T'));
+            if (t0 && t1 && t1 > t0 && (t1 - t0) <= 30 * 86400 * 1000) {
+                const rows = await query(
+                    `SELECT report_at, rx_bytes, tx_bytes FROM host_metric
+                     WHERE host_id = ? AND report_at BETWEEN ? AND ?
+                     ORDER BY report_at ASC, id ASC`,
+                    [host.id, fromRaw, toRaw]
+                );
+                const secs = Math.round((t1 - t0) / 1000);
+                const bucket = secs <= 3600 ? 60 : secs <= 86400 ? 300 : 3600;
+                custom = { label: '自定义', ...summarizeMetrics(rows, bucket) };
+            }
+        }
+
         const disks = parseDisks(latest ? latest.disks : null);
 
         res.json({
             host,
             disks,
             current: { rx_mbps: curRxMbps, tx_mbps: curTxMbps },
-            windows
+            windows,
+            custom
         });
     } catch (err) {
         console.error('获取主机详情错误:', err);
