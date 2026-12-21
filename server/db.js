@@ -280,6 +280,8 @@ function createTables() {
             login_users INTEGER DEFAULT 0,
             focused INTEGER DEFAULT 0,
             focused_at DATETIME,
+            country TEXT DEFAULT '',
+            country_name TEXT DEFAULT '',
             last_report_at DATETIME,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id)
@@ -310,7 +312,7 @@ function createTables() {
         db.run(`CREATE INDEX IF NOT EXISTS idx_metric_host_time ON host_metric(host_id, report_at)`);
 
         // 老库补列（已存在则忽略错误）
-        ['net_iface TEXT DEFAULT \'\'', 'processes INTEGER DEFAULT 0', 'login_users INTEGER DEFAULT 0', 'focused INTEGER DEFAULT 0', 'focused_at DATETIME'].forEach(col => {
+        ['net_iface TEXT DEFAULT \'\'', 'processes INTEGER DEFAULT 0', 'login_users INTEGER DEFAULT 0', 'focused INTEGER DEFAULT 0', 'focused_at DATETIME', 'country TEXT DEFAULT \'\'', 'country_name TEXT DEFAULT \'\''].forEach(col => {
             db.run(`ALTER TABLE host_status ADD COLUMN ${col}`, () => {});
         });
 
