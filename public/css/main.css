@@ -4154,6 +4154,7 @@ tr.client-row.cut-pending {
 
 .hs-chart-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 10px;
 }
@@ -4167,6 +4168,12 @@ tr.client-row.cut-pending {
     cursor: pointer;
 }
 .hs-chart-tab.active { background: #4a6cf7; border-color: #4a6cf7; color: #fff; }
+.hs-custom-range { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
+.hs-custom-range input[type="date"] {
+    border: 1px solid #dcdfe6; border-radius: 6px; padding: 5px 8px;
+    font-size: 12px; color: #606266; background: #fff;
+}
+.hs-range-sep { color: #909399; font-size: 12px; }
 .hs-chart-legend {
     display: flex;
     gap: 16px;
