@@ -268,9 +268,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (view === 'hosts') {
                     loadHosts();
                     loadCommandFolders();
-                    // 从其他模块切回主机管理时，SSH 终端容器从 display:none 变为可见，
+                    // 从其他模块切回联机搭建时，SSH 终端容器从 display:none 变为可见，
                     // xterm 尺寸需要重新测量，否则会出现空白/滚动条位置错乱
                     refitActiveTerminal();
+                }
+                if (view === 'host-status') {
+                    loadHostStatus();
+                } else {
+                    hsCloseDetail();
                 }
                 if (view === 'memos') {
                     loadMemoTags();
@@ -12594,8 +12599,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (panel) panel.classList.add('active');
             if (subview === 'network-quote') loadQuoteTags();
             if (subview === 'memos') loadMemoTags();
-            if (subview === 'host-status') loadHostStatus();
-            if (subview !== 'host-status') hsCloseDetail();
+            hsCloseDetail();
         });
     });
 
