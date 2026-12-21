@@ -248,10 +248,79 @@ function createTables() {
             FOREIGN KEY (tag_id) REFERENCES network_quote_tags(id) ON DELETE CASCADE
         )`);
 
+        // ========== 主机状态监控 ==========
+        // 被监控 VPS 通过 Agent 定时上报实时状态；focused/focused_at 用于"点开详情临时提速"
+        db.run(`CREATE TABLE IF NOT EXISTS host_status (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            agent_key TEXT UNIQUE NOT NULL,
+            hostname TEXT DEFAULT '',
+            ip TEXT DEFAULT '',
+            os TEXT DEFAULT '',
+            kernel TEXT DEFAULT '',
+            arch TEXT DEFAULT '',
+            cpu_model TEXT DEFAULT '',
+            cpu_cores INTEGER DEFAULT 0,
+            cpu_usage REAL DEFAULT 0,
+            mem_total INTEGER DEFAULT 0,
+            mem_used INTEGER DEFAULT 0,
+            mem_usage REAL DEFAULT 0,
+            swap_total INTEGER DEFAULT 0,
+            swap_used INTEGER DEFAULT 0,
+            disk_total INTEGER DEFAULT 0,
+            disk_used INTEGER DEFAULT 0,
+            disk_usage REAL DEFAULT 0,
+            load_1 TEXT DEFAULT '',
+            load_5 TEXT DEFAULT '',
+            load_15 TEXT DEFAULT '',
+            uptime INTEGER DEFAULT 0,
+            net_iface TEXT DEFAULT '',
+            processes INTEGER DEFAULT 0,
+            login_users INTEGER DEFAULT 0,
+            focused INTEGER DEFAULT 0,
+            focused_at DATETIME,
+            last_report_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+        )`);
+
+        // 每次上报落一条历史快照，用于趋势曲线与流量带宽统计
+        db.run(`CREATE TABLE IF NOT EXISTS host_metric (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            host_id INTEGER NOT NULL,
+            report_at DATETIME,
+            cpu_usage REAL DEFAULT 0,
+            mem_total INTEGER DEFAULT 0,
+            mem_used INTEGER DEFAULT 0,
+            mem_usage REAL DEFAULT 0,
+            swap_total INTEGER DEFAULT 0,
+            swap_used INTEGER DEFAULT 0,
+            load_1 REAL DEFAULT 0,
+            load_5 REAL DEFAULT 0,
+            load_15 REAL DEFAULT 0,
+            uptime INTEGER DEFAULT 0,
+            rx_bytes INTEGER DEFAULT 0,
+            tx_bytes INTEGER DEFAULT 0,
+            disks TEXT DEFAULT '',
+            processes INTEGER DEFAULT 0,
+            login_users INTEGER DEFAULT 0,
+            FOREIGN KEY (host_id) REFERENCES host_status(id) ON DELETE CASCADE
+        )`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_metric_host_time ON host_metric(host_id, report_at)`);
+
+        // 老库补列（已存在则忽略错误）
+        ['net_iface TEXT DEFAULT \'\'', 'processes INTEGER DEFAULT 0', 'login_users INTEGER DEFAULT 0', 'focused INTEGER DEFAULT 0', 'focused_at DATETIME'].forEach(col => {
+            db.run(`ALTER TABLE host_status ADD COLUMN ${col}`, () => {});
+        });
+
         createDefaultAdmin();
         // 默认关闭注册功能（INSERT OR IGNORE 不更新已有记录，所以额外用 UPDATE 确保）
         db.run(`INSERT OR IGNORE INTO settings (user_id, key, value) VALUES (1, 'allow_register', 'false')`);
         db.run(`UPDATE settings SET value = 'false' WHERE key = 'allow_register' AND user_id = 1`);
+
+        // 等前面的建表语句都执行完后再启动历史清理，避免启动瞬间表尚未创建
+        db.run('SELECT 1', () => startMetricPurge());
     });
 }
 
@@ -408,6 +477,27 @@ function transaction(callback) {
     });
 }
 
+// 监控历史只保留 30 天：删除早于 30 天的主机指标快照，避免记录长期堆积撑大数据库
+async function purgeOldMetrics() {
+    try {
+        const r = await execute(
+            "DELETE FROM host_metric WHERE report_at IS NOT NULL AND report_at < datetime('now','localtime','-30 days')"
+        );
+        if (r.changes > 0) console.log(`🗑️ 已清理 ${r.changes} 条超过 30 天的主机监控记录`);
+        return r.changes;
+    } catch (e) {
+        console.error('清理监控历史失败:', e.message);
+        return 0;
+    }
+}
+
+// 启动时清理一次，之后每 24 小时清理一次
+function startMetricPurge() {
+    purgeOldMetrics();
+    setInterval(() => { purgeOldMetrics(); }, 24 * 60 * 60 * 1000);
+}
+
 module.exports = {
-    initDatabase, getDB, query, queryOne, execute, transaction, DB_PATH
+    initDatabase, getDB, query, queryOne, execute, transaction, DB_PATH,
+    purgeOldMetrics, startMetricPurge
 };
