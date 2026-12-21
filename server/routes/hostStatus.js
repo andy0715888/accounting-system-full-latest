@@ -21,6 +21,14 @@ function getClientIp(req) {
     return req.ip || (req.socket && req.socket.remoteAddress) || '';
 }
 
+// 校验 Agent 自报的公网 IP 合法（IPv4 / IPv6），非法则回退来源 IP
+function validIp(v) {
+    if (v === null || v === undefined) return false;
+    const s = String(v).trim();
+    if (!s) return false;
+    return /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || /^[0-9a-fA-F:]+$/.test(s);
+}
+
 // 数值兜底：非有限数字返回 0
 function num(v) {
     const n = Number(v);
@@ -230,6 +238,7 @@ router.post('/report', async (req, res) => {
 
         const b = req.body || {};
         const ip = getClientIp(req);
+        const reportedIp = validIp(b.ip) ? str(b.ip) : str(ip);
         const disks = parseDisks(b.disks);
 
         // 根分区磁盘（兼容旧字段 disk_total/used/usage）
@@ -248,7 +257,7 @@ router.post('/report', async (req, res) => {
             net_iface = ?, processes = ?, login_users = ?,
             last_report_at = datetime('now','localtime')
             WHERE id = ?`, [
-            str(b.hostname), str(b.ip || ip), str(b.os), str(b.kernel), str(b.arch),
+            str(b.hostname), reportedIp, str(b.os), str(b.kernel), str(b.arch),
             str(b.cpu_model), num(b.cpu_cores), num(b.cpu_usage),
             num(b.mem_total), num(b.mem_used), num(b.mem_usage),
             num(b.swap_total), num(b.swap_used),
