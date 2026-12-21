@@ -14,7 +14,7 @@ const WebSocket = require('ws');
 const { SocksClient } = require('socks');
 const cookieParser = require('cookie-parser');
 
-const { initDatabase, queryOne, query } = require('./db');
+const { initDatabase, queryOne, query, startMetricPurge } = require('./db');
 const { generateSecret } = require('./crypto');
 const { logAudit } = require('./audit');
 const authRoutes = require('./routes/auth');
@@ -31,6 +31,7 @@ const hostExpenseRoutes = require('./routes/hostExpense');
 const memoRoutes = require('./routes/memos');
 const networkQuoteRoutes = require('./routes/networkQuote');
 const systemFileRoutes = require('./routes/systemFiles');
+const hostStatusRoutes = require('./routes/hostStatus');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -197,6 +198,7 @@ app.use('/api/upload', (req, res) => {
 });
 
 initDatabase();
+// 监控历史保留 30 天的自动清理由 db.js 在表结构就绪后启动
 
 app.use('/api/auth', authRoutes);
 app.use('/api/records', recordRoutes);
@@ -212,6 +214,7 @@ app.use('/api/host-expense', hostExpenseRoutes);
 app.use('/api/memos', memoRoutes);
 app.use('/api/network-quote', networkQuoteRoutes);
 app.use('/api/system-files', systemFileRoutes);
+app.use('/api/host-status', hostStatusRoutes);
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
