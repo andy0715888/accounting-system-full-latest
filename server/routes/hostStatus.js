@@ -1,0 +1,340 @@
+const express = require('express');
+const crypto = require('crypto');
+const { query, queryOne, execute } = require('../db');
+
+const router = express.Router();
+
+// 关注（点开详情）时的快速上报间隔（秒）；普通状态上报间隔（秒）
+const FAST_INTERVAL = 2;
+const NORMAL_INTERVAL = 30;
+// 关注状态最长保留时间（秒）：前端关闭弹窗后若 unfocus 请求丢失，到期自动退回普通间隔
+const FOCUS_TTL = 180;
+
+function requireAuth(req, res, next) {
+    if (!req.session.userId) return res.status(401).json({ error: '请先登录' });
+    next();
+}
+
+function getClientIp(req) {
+    const fwd = req.headers['x-forwarded-for'];
+    if (fwd) return String(fwd).split(',')[0].trim();
+    return req.ip || (req.socket && req.socket.remoteAddress) || '';
+}
+
+// 数值兜底：非有限数字返回 0
+function num(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+}
+
+// 字符串兜底：截断长度，防止脏数据
+function str(v) {
+    if (v === null || v === undefined) return '';
+    return String(v).slice(0, 255);
+}
+
+// 按关注状态与过期时间计算本次上报后应使用的间隔（秒）
+function focusInterval(host) {
+    if (host.focused !== 1 && host.focused !== '1') return NORMAL_INTERVAL;
+    if (!host.focused_at) return NORMAL_INTERVAL;
+    const t = Date.parse(String(host.focused_at).replace(' ', 'T'));
+    if (!t) return NORMAL_INTERVAL;
+    const age = (Date.now() - t) / 1000;
+    return age < FOCUS_TTL ? FAST_INTERVAL : NORMAL_INTERVAL;
+}
+
+// ========== 主机列表（需登录） ==========
+
+router.get('/hosts', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const hosts = await query(
+            'SELECT * FROM host_status WHERE user_id = ? ORDER BY last_report_at DESC, id ASC',
+            [userId]
+        );
+        res.json(hosts);
+    } catch (err) {
+        console.error('获取主机状态错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// ========== 添加主机，生成 Agent 上报密钥 ==========
+
+router.post('/hosts', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const name = (req.body.name || '').trim();
+        if (!name) return res.status(400).json({ error: '主机名称不能为空' });
+
+        const agentKey = crypto.randomBytes(24).toString('hex');
+        const result = await execute(
+            'INSERT INTO host_status (user_id, name, agent_key) VALUES (?, ?, ?)',
+            [userId, name, agentKey]
+        );
+        const host = await queryOne('SELECT * FROM host_status WHERE id = ?', [result.lastID]);
+        res.json({ success: true, host });
+    } catch (err) {
+        console.error('创建主机错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// ========== 删除主机（级联删除历史快照） ==========
+
+router.delete('/hosts/:id', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const id = req.params.id;
+        const existing = await queryOne(
+            'SELECT id FROM host_status WHERE id = ? AND user_id = ?',
+            [id, userId]
+        );
+        if (!existing) return res.status(404).json({ error: '主机不存在' });
+
+        await execute('DELETE FROM host_metric WHERE host_id = ?', [id]);
+        await execute('DELETE FROM host_status WHERE id = ? AND user_id = ?', [id, userId]);
+        res.json({ success: true });
+    } catch (err) {
+        console.error('删除主机错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// ========== 关注 / 解除关注（详情弹窗打开与关闭） ==========
+
+router.post('/hosts/:id/focus', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const id = req.params.id;
+        const existing = await queryOne(
+            'SELECT id FROM host_status WHERE id = ? AND user_id = ?',
+            [id, userId]
+        );
+        if (!existing) return res.status(404).json({ error: '主机不存在' });
+
+        await execute(
+            "UPDATE host_status SET focused = 1, focused_at = datetime('now','localtime') WHERE id = ?",
+            [id]
+        );
+        res.json({ success: true, interval: FAST_INTERVAL });
+    } catch (err) {
+        console.error('关注主机错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+router.post('/hosts/:id/unfocus', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const id = req.params.id;
+        const existing = await queryOne(
+            'SELECT id FROM host_status WHERE id = ? AND user_id = ?',
+            [id, userId]
+        );
+        if (!existing) return res.status(404).json({ error: '主机不存在' });
+
+        await execute(
+            "UPDATE host_status SET focused = 0, focused_at = NULL WHERE id = ?",
+            [id]
+        );
+        res.json({ success: true, interval: NORMAL_INTERVAL });
+    } catch (err) {
+        console.error('解除关注错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// ========== 时间窗口与流量带宽汇总 ==========
+
+const WINDOWS = [
+    { key: '1h', label: '近1小时', seconds: 3600, bucket: 60 },
+    { key: '24h', label: '近24小时', seconds: 86400, bucket: 300 },
+    { key: '7d', label: '近7天', seconds: 604800, bucket: 3600 },
+    { key: '15d', label: '近15天', seconds: 1296000, bucket: 3600 },
+    { key: '30d', label: '近30天', seconds: 2592000, bucket: 3600 }
+];
+
+const BYTES_PER_GB = 1024 * 1024 * 1024;
+
+function parseDisks(v) {
+    if (Array.isArray(v)) return v;
+    if (!v) return [];
+    try { const j = JSON.parse(v); return Array.isArray(j) ? j : []; } catch (e) { return []; }
+}
+
+// 由一段历史快照计算流量(GB)与带宽(Mbps)，并降采样出趋势点
+function summarizeMetrics(rows, bucketSec) {
+    const out = {
+        rx_gb: 0, tx_gb: 0, total_gb: 0,
+        rx_peak_mbps: 0, tx_peak_mbps: 0,
+        rx_avg_mbps: 0, tx_avg_mbps: 0,
+        span_sec: 0, points: []
+    };
+    if (!rows || rows.length < 2) return out;
+
+    const first = rows[0], last = rows[rows.length - 1];
+    const rxTotal = Math.max(0, num(last.rx_bytes) - num(first.rx_bytes));
+    const txTotal = Math.max(0, num(last.tx_bytes) - num(first.tx_bytes));
+    out.rx_gb = +(rxTotal / BYTES_PER_GB).toFixed(2);
+    out.tx_gb = +(txTotal / BYTES_PER_GB).toFixed(2);
+    out.total_gb = +((rxTotal + txTotal) / BYTES_PER_GB).toFixed(2);
+
+    const t0 = Date.parse(String(first.report_at).replace(' ', 'T'));
+    const t1 = Date.parse(String(last.report_at).replace(' ', 'T'));
+    out.span_sec = Math.max(1, Math.round((t1 - t0) / 1000));
+
+    // 逐段速率（Mbps），同时用于峰值与分桶趋势
+    const segs = [];
+    for (let i = 1; i < rows.length; i++) {
+        const p = rows[i - 1], c = rows[i];
+        const pt = Date.parse(String(p.report_at).replace(' ', 'T'));
+        const ct = Date.parse(String(c.report_at).replace(' ', 'T'));
+        const dt = Math.max(1, (ct - pt) / 1000);
+        const drx = Math.max(0, num(c.rx_bytes) - num(p.rx_bytes));
+        const dtx = Math.max(0, num(c.tx_bytes) - num(p.tx_bytes));
+        const rxMbps = drx * 8 / dt / 1e6;
+        const txMbps = dtx * 8 / dt / 1e6;
+        out.rx_peak_mbps = Math.max(out.rx_peak_mbps, rxMbps);
+        out.tx_peak_mbps = Math.max(out.tx_peak_mbps, txMbps);
+        segs.push({ t: ct, rx: rxMbps, tx: txMbps });
+    }
+    out.rx_peak_mbps = +out.rx_peak_mbps.toFixed(2);
+    out.tx_peak_mbps = +out.tx_peak_mbps.toFixed(2);
+    out.rx_avg_mbps = +(rxTotal * 8 / out.span_sec / 1e6).toFixed(2);
+    out.tx_avg_mbps = +(txTotal * 8 / out.span_sec / 1e6).toFixed(2);
+
+    // 分桶降采样：桶内取平均速率
+    const buckets = new Map();
+    for (const s of segs) {
+        const key = Math.floor(s.t / (bucketSec * 1000));
+        const b = buckets.get(key) || { t: key * bucketSec * 1000, rxSum: 0, txSum: 0, n: 0 };
+        b.rxSum += s.rx; b.txSum += s.tx; b.n += 1;
+        buckets.set(key, b);
+    }
+    out.points = [...buckets.values()]
+        .sort((a, b) => a.t - b.t)
+        .map(b => ({ t: b.t, rx: +(b.rxSum / b.n).toFixed(2), tx: +(b.txSum / b.n).toFixed(2) }));
+    return out;
+}
+
+// ========== Agent 上报（不依赖登录 session，用 agent_key 鉴权） ==========
+
+router.post('/report', async (req, res) => {
+    try {
+        const agentKey = String(req.headers['x-agent-key'] || req.body.agent_key || '').trim();
+        if (!agentKey) return res.status(401).json({ error: '缺少 agent_key' });
+
+        const host = await queryOne('SELECT * FROM host_status WHERE agent_key = ?', [agentKey]);
+        if (!host) return res.status(401).json({ error: 'agent_key 无效' });
+
+        const b = req.body || {};
+        const ip = getClientIp(req);
+        const disks = parseDisks(b.disks);
+
+        // 根分区磁盘（兼容旧字段 disk_total/used/usage）
+        const root = disks.find(d => d.mount === '/') || disks[0] || {};
+        const diskTotal = num(root.total != null ? root.total : b.disk_total);
+        const diskUsed = num(root.used != null ? root.used : b.disk_used);
+        const diskUsage = num(root.usage != null ? root.usage : b.disk_usage);
+
+        await execute(`UPDATE host_status SET
+            hostname = ?, ip = ?, os = ?, kernel = ?, arch = ?,
+            cpu_model = ?, cpu_cores = ?, cpu_usage = ?,
+            mem_total = ?, mem_used = ?, mem_usage = ?,
+            swap_total = ?, swap_used = ?,
+            disk_total = ?, disk_used = ?, disk_usage = ?,
+            load_1 = ?, load_5 = ?, load_15 = ?, uptime = ?,
+            net_iface = ?, processes = ?, login_users = ?,
+            last_report_at = datetime('now','localtime')
+            WHERE id = ?`, [
+            str(b.hostname), str(b.ip || ip), str(b.os), str(b.kernel), str(b.arch),
+            str(b.cpu_model), num(b.cpu_cores), num(b.cpu_usage),
+            num(b.mem_total), num(b.mem_used), num(b.mem_usage),
+            num(b.swap_total), num(b.swap_used),
+            diskTotal, diskUsed, diskUsage,
+            str(b.load_1), str(b.load_5), str(b.load_15), num(b.uptime),
+            str(b.net_iface), num(b.processes), num(b.login_users),
+            host.id
+        ]);
+
+        // 落一条历史快照（用于趋势曲线与流量带宽统计）
+        await execute(`INSERT INTO host_metric
+            (host_id, report_at, cpu_usage, mem_total, mem_used, mem_usage, swap_total, swap_used,
+             load_1, load_5, load_15, uptime, rx_bytes, tx_bytes, disks, processes, login_users)
+            VALUES (?, datetime('now','localtime'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+            host.id, num(b.cpu_usage), num(b.mem_total), num(b.mem_used), num(b.mem_usage),
+            num(b.swap_total), num(b.swap_used),
+            num(b.load_1), num(b.load_5), num(b.load_15), num(b.uptime),
+            num(b.rx_bytes), num(b.tx_bytes), JSON.stringify(disks),
+            num(b.processes), num(b.login_users)
+        ]);
+
+        // 关注状态下快速上报，否则普通间隔
+        const interval = focusInterval(host);
+        res.json({ success: true, interval });
+    } catch (err) {
+        console.error('主机上报错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// ========== 主机详情（需登录）：实时快照 + 五窗口流量带宽 + 趋势点 ==========
+
+router.get('/hosts/:id/detail', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const host = await queryOne(
+            'SELECT * FROM host_status WHERE id = ? AND user_id = ?',
+            [req.params.id, userId]
+        );
+        if (!host) return res.status(404).json({ error: '主机不存在' });
+
+        // 最新一条历史快照，取多挂载点磁盘与实时速率
+        const latest = await queryOne(
+            'SELECT * FROM host_metric WHERE host_id = ? ORDER BY report_at DESC, id DESC LIMIT 1',
+            [host.id]
+        );
+        const prev = await queryOne(
+            'SELECT * FROM host_metric WHERE host_id = ? ORDER BY report_at DESC, id DESC LIMIT 1 OFFSET 1',
+            [host.id]
+        );
+
+        // 当前实时速率（Mbps），基于最新两条快照差值
+        let curRxMbps = 0, curTxMbps = 0;
+        if (latest && prev) {
+            const pt = Date.parse(String(prev.report_at).replace(' ', 'T'));
+            const ct = Date.parse(String(latest.report_at).replace(' ', 'T'));
+            const dt = Math.max(1, (ct - pt) / 1000);
+            const drx = Math.max(0, num(latest.rx_bytes) - num(prev.rx_bytes));
+            const dtx = Math.max(0, num(latest.tx_bytes) - num(prev.tx_bytes));
+            curRxMbps = +(drx * 8 / dt / 1e6).toFixed(2);
+            curTxMbps = +(dtx * 8 / dt / 1e6).toFixed(2);
+        }
+
+        const windows = {};
+        for (const w of WINDOWS) {
+            const rows = await query(
+                `SELECT report_at, rx_bytes, tx_bytes FROM host_metric
+                 WHERE host_id = ? AND report_at >= datetime('now','localtime', ?)
+                 ORDER BY report_at ASC, id ASC`,
+                [host.id, `-${w.seconds} seconds`]
+            );
+            windows[w.key] = { label: w.label, ...summarizeMetrics(rows, w.bucket) };
+        }
+
+        const disks = parseDisks(latest ? latest.disks : null);
+
+        res.json({
+            host,
+            disks,
+            current: { rx_mbps: curRxMbps, tx_mbps: curTxMbps },
+            windows
+        });
+    } catch (err) {
+        console.error('获取主机详情错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+module.exports = router;
