@@ -1154,18 +1154,6 @@
                 <div class="hs-realtime" id="hsRealtime"></div>
                 <div class="hs-disks" id="hsDisks"></div>
                 <div class="hs-traffic">
-                    <h3>流量与带宽（分时间窗口）</h3>
-                    <table class="hs-traffic-table" id="hsTrafficTable">
-                        <thead>
-                            <tr>
-                                <th>窗口</th><th>下行 GB</th><th>上行 GB</th><th>合计 GB</th>
-                                <th>下行峰值 Mbps</th><th>上行峰值 Mbps</th><th>下行平均 Mbps</th><th>上行平均 Mbps</th>
-                            </tr>
-                        </thead>
-                        <tbody id="hsTrafficTbody"></tbody>
-                    </table>
-                </div>
-                <div class="hs-chart">
                     <div class="hs-chart-tabs">
                         <button class="hs-chart-tab active" data-chart="1h">近1小时</button>
                         <button class="hs-chart-tab" data-chart="24h">近24小时</button>
@@ -1179,6 +1167,18 @@
                             <button class="hs-chart-tab" id="hsCustomApply">自定义</button>
                         </span>
                     </div>
+                    <h3>流量与带宽（分时间窗口）</h3>
+                    <table class="hs-traffic-table" id="hsTrafficTable">
+                        <thead>
+                            <tr>
+                                <th>窗口</th><th>下行 GB</th><th>上行 GB</th><th>合计 GB</th>
+                                <th>下行峰值 Mbps</th><th>上行峰值 Mbps</th><th>下行平均 Mbps</th><th>上行平均 Mbps</th>
+                            </tr>
+                        </thead>
+                        <tbody id="hsTrafficTbody"></tbody>
+                    </table>
+                </div>
+                <div class="hs-chart">
                     <div class="hs-chart-legend">
                         <span class="lg-rx">● 下行 Mbps</span>
                         <span class="lg-tx">● 上行 Mbps</span>
