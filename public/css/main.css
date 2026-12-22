@@ -3983,6 +3983,48 @@ tr.client-row.cut-pending {
     gap: 8px;
 }
 
+/* 主机状态分类标签条 */
+.hs-tab-bar-container {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    background: #fff;
+    border: 1px solid #e4e7ed;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+.hs-tab-bar {
+    display: flex;
+    gap: 4px;
+    flex: 1;
+    overflow-x: auto;
+    padding: 2px 0;
+}
+.hs-tab-bar::-webkit-scrollbar { height: 4px; }
+.hs-tab-bar::-webkit-scrollbar-thumb { background: #dcdfe6; border-radius: 2px; }
+.hs-tab-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background: #f5f7fa;
+    border: 1px solid #e4e7ed;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    white-space: nowrap;
+    transition: all 0.2s;
+    user-select: none;
+}
+.hs-tab-item:hover { background: #ecf5ff; border-color: #4a6cf7; }
+.hs-tab-item.active { background: #4a6cf7; border-color: #4a6cf7; color: #fff; }
+.hs-tab-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.hs-tab-checkbox { margin-right: 4px; cursor: pointer; }
+.hs-tab-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.hs-tab-bar.drag-active .hs-tab-item { cursor: move; }
+
 .hs-card-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -4074,6 +4116,8 @@ tr.client-row.cut-pending {
     gap: 8px;
 }
 .hs-card-actions .tool-btn { flex: 1; font-size: 12px; padding: 5px 0; }
+.hs-card-actions .hs-tag-select { flex: 1.2; min-width: 0; cursor: pointer; }
+.hs-card-actions .hs-tag-select option { color: #303133; }
 
 /* 详情弹窗 */
 .hs-detail-modal { max-width: 920px; width: 92%; }
@@ -4211,3 +4255,10 @@ tr.client-row.cut-pending {
     resize: vertical;
     box-sizing: border-box;
 }
+
+/* 主机管理排序模式 */
+.hs-card-grid.manage-mode .hs-card { cursor: move; }
+.hs-card-grid.manage-mode .hs-card.dragging { opacity: .5; background: #e4e7ed; }
+.hs-card-grid.manage-mode .hs-card.drag-over { border: 2px dashed #4a6cf7; }
+.hs-card .hs-move-up-btn,
+.hs-card .hs-move-down-btn { padding: 4px 10px; }
