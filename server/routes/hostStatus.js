@@ -82,13 +82,105 @@ function focusInterval(host) {
 router.get('/hosts', requireAuth, async (req, res) => {
     try {
         const userId = req.session.userId;
+        const tagId = String(req.query.tagId === undefined ? 'all' : req.query.tagId);
+        let where = 'user_id = ?';
+        const params = [userId];
+        if (tagId !== 'all') {
+            where += ' AND tag_id = ?';
+            params.push(Number(tagId) || 0);
+        }
         const hosts = await query(
-            'SELECT * FROM host_status WHERE user_id = ? ORDER BY last_report_at DESC, id ASC',
-            [userId]
+            `SELECT * FROM host_status WHERE ${where} ORDER BY host_order ASC, id ASC`,
+            params
         );
         res.json(hosts);
     } catch (err) {
         console.error('获取主机状态错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// ========== 主机分类标签 ==========
+
+router.get('/tags', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const tags = await query('SELECT * FROM host_tags WHERE user_id = ? ORDER BY tag_order, created_at', [userId]);
+        res.json(tags);
+    } catch (err) {
+        console.error('获取主机分类错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+router.post('/tags', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const name = (req.body.name || '').trim();
+        if (!name) return res.status(400).json({ error: '分类名称不能为空' });
+
+        const maxResult = await queryOne('SELECT MAX(tag_order) AS max_order FROM host_tags WHERE user_id = ?', [userId]);
+        const nextOrder = (maxResult && maxResult.max_order !== null) ? maxResult.max_order + 1 : 0;
+
+        const result = await execute(
+            'INSERT INTO host_tags (user_id, name, tag_order) VALUES (?, ?, ?)',
+            [userId, name, nextOrder]
+        );
+        res.json({ success: true, id: result.lastID, name });
+    } catch (err) {
+        console.error('创建主机分类错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+router.put('/tags/:id', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const tagId = req.params.id;
+        const name = (req.body.name || '').trim();
+        if (!name) return res.status(400).json({ error: '分类名称不能为空' });
+
+        const existing = await queryOne('SELECT id FROM host_tags WHERE id = ? AND user_id = ?', [tagId, userId]);
+        if (!existing) return res.status(404).json({ error: '分类不存在' });
+
+        await execute('UPDATE host_tags SET name = ? WHERE id = ?', [name, tagId]);
+        res.json({ success: true });
+    } catch (err) {
+        console.error('更新主机分类错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+router.post('/tags/reorder', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const { tagIds } = req.body;
+        if (!Array.isArray(tagIds)) return res.status(400).json({ error: '参数错误' });
+
+        for (let i = 0; i < tagIds.length; i++) {
+            await execute('UPDATE host_tags SET tag_order = ? WHERE id = ? AND user_id = ?', [i, tagIds[i], userId]);
+        }
+        res.json({ success: true });
+    } catch (err) {
+        console.error('更新分类顺序错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+router.delete('/tags/:id', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const tagId = req.params.id;
+
+        const existing = await queryOne('SELECT id FROM host_tags WHERE id = ? AND user_id = ?', [tagId, userId]);
+        if (!existing) return res.status(404).json({ error: '分类不存在' });
+
+        // 分类下的主机回退到未分类（tag_id=0），不删除主机
+        await execute('UPDATE host_status SET tag_id = 0 WHERE tag_id = ? AND user_id = ?', [tagId, userId]);
+        await execute('DELETE FROM host_tags WHERE id = ? AND user_id = ?', [tagId, userId]);
+        res.json({ success: true });
+    } catch (err) {
+        console.error('删除主机分类错误:', err);
         res.status(500).json({ error: '服务器错误' });
     }
 });
@@ -101,15 +193,75 @@ router.post('/hosts', requireAuth, async (req, res) => {
         const name = (req.body.name || '').trim();
         if (!name) return res.status(400).json({ error: '主机名称不能为空' });
 
+        let tagId = Number(req.body.tag_id);
+        if (!tagId) tagId = 0;
+        if (tagId !== 0) {
+            const tag = await queryOne('SELECT id FROM host_tags WHERE id = ? AND user_id = ?', [tagId, userId]);
+            if (!tag) return res.status(400).json({ error: '所选分类不存在' });
+        }
+
+        const maxOrder = await queryOne(
+            'SELECT MAX(host_order) AS max_order FROM host_status WHERE user_id = ? AND tag_id = ?',
+            [userId, tagId]
+        );
+        const nextOrder = (maxOrder && maxOrder.max_order !== null) ? maxOrder.max_order + 1 : 0;
+
         const agentKey = crypto.randomBytes(24).toString('hex');
         const result = await execute(
-            'INSERT INTO host_status (user_id, name, agent_key) VALUES (?, ?, ?)',
-            [userId, name, agentKey]
+            'INSERT INTO host_status (user_id, name, agent_key, tag_id, host_order) VALUES (?, ?, ?, ?, ?)',
+            [userId, name, agentKey, tagId, nextOrder]
         );
         const host = await queryOne('SELECT * FROM host_status WHERE id = ?', [result.lastID]);
         res.json({ success: true, host });
     } catch (err) {
         console.error('创建主机错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// 编辑主机：改名 / 换分组 / 改顺序
+router.put('/hosts/:id', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const id = req.params.id;
+        const existing = await queryOne('SELECT * FROM host_status WHERE id = ? AND user_id = ?', [id, userId]);
+        if (!existing) return res.status(404).json({ error: '主机不存在' });
+
+        const name = req.body.name !== undefined ? String(req.body.name).trim() : existing.name;
+        if (!name) return res.status(400).json({ error: '主机名称不能为空' });
+
+        let tagId = req.body.tag_id !== undefined ? Number(req.body.tag_id) : Number(existing.tag_id) || 0;
+        if (!tagId) tagId = 0;
+        if (tagId !== 0) {
+            const tag = await queryOne('SELECT id FROM host_tags WHERE id = ? AND user_id = ?', [tagId, userId]);
+            if (!tag) return res.status(400).json({ error: '所选分类不存在' });
+        }
+        const hostOrder = req.body.host_order !== undefined ? Number(req.body.host_order) : Number(existing.host_order) || 0;
+
+        await execute(
+            'UPDATE host_status SET name = ?, tag_id = ?, host_order = ? WHERE id = ? AND user_id = ?',
+            [name, tagId, hostOrder, id, userId]
+        );
+        res.json({ success: true });
+    } catch (err) {
+        console.error('更新主机错误:', err);
+        res.status(500).json({ error: '服务器错误' });
+    }
+});
+
+// 主机排序：按传入 id 顺序写 host_order
+router.post('/hosts/reorder', requireAuth, async (req, res) => {
+    try {
+        const userId = req.session.userId;
+        const { hostIds } = req.body;
+        if (!Array.isArray(hostIds)) return res.status(400).json({ error: '参数错误' });
+
+        for (let i = 0; i < hostIds.length; i++) {
+            await execute('UPDATE host_status SET host_order = ? WHERE id = ? AND user_id = ?', [i, hostIds[i], userId]);
+        }
+        res.json({ success: true });
+    } catch (err) {
+        console.error('更新主机顺序错误:', err);
         res.status(500).json({ error: '服务器错误' });
     }
 });
@@ -213,17 +365,13 @@ function summarizeMetrics(rows, bucketSec) {
     if (!rows || rows.length < 2) return out;
 
     const first = rows[0], last = rows[rows.length - 1];
-    const rxTotal = Math.max(0, num(last.rx_bytes) - num(first.rx_bytes));
-    const txTotal = Math.max(0, num(last.tx_bytes) - num(first.tx_bytes));
-    out.rx_gb = +(rxTotal / BYTES_PER_GB).toFixed(2);
-    out.tx_gb = +(txTotal / BYTES_PER_GB).toFixed(2);
-    out.total_gb = +((rxTotal + txTotal) / BYTES_PER_GB).toFixed(2);
-
     const t0 = Date.parse(String(first.report_at).replace(' ', 'T'));
     const t1 = Date.parse(String(last.report_at).replace(' ', 'T'));
     out.span_sec = Math.max(1, Math.round((t1 - t0) / 1000));
 
-    // 逐段速率（Mbps），同时用于峰值与分桶趋势
+    // 逐段正向增量累加：避免窗口内计数器重启/回绕后被“首尾相减”清零。
+    // 每段只取非负差值，计数器回落（重置/回绕）的那一段不计。
+    let rxTotal = 0, txTotal = 0;
     const segs = [];
     for (let i = 1; i < rows.length; i++) {
         const p = rows[i - 1], c = rows[i];
@@ -232,12 +380,18 @@ function summarizeMetrics(rows, bucketSec) {
         const dt = Math.max(1, (ct - pt) / 1000);
         const drx = Math.max(0, num(c.rx_bytes) - num(p.rx_bytes));
         const dtx = Math.max(0, num(c.tx_bytes) - num(p.tx_bytes));
+        rxTotal += drx;
+        txTotal += dtx;
         const rxMbps = drx * 8 / dt / 1e6;
         const txMbps = dtx * 8 / dt / 1e6;
         out.rx_peak_mbps = Math.max(out.rx_peak_mbps, rxMbps);
         out.tx_peak_mbps = Math.max(out.tx_peak_mbps, txMbps);
         segs.push({ t: ct, rx: rxMbps, tx: txMbps });
     }
+
+    out.rx_gb = +(rxTotal / BYTES_PER_GB).toFixed(2);
+    out.tx_gb = +(txTotal / BYTES_PER_GB).toFixed(2);
+    out.total_gb = +((rxTotal + txTotal) / BYTES_PER_GB).toFixed(2);
     out.rx_peak_mbps = +out.rx_peak_mbps.toFixed(2);
     out.tx_peak_mbps = +out.tx_peak_mbps.toFixed(2);
     out.rx_avg_mbps = +(rxTotal * 8 / out.span_sec / 1e6).toFixed(2);
@@ -408,3 +562,4 @@ router.get('/hosts/:id/detail', requireAuth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.summarizeMetrics = summarizeMetrics;
