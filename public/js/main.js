@@ -12238,6 +12238,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let hsHosts = [];
     let hsCurrentId = null;
     let hsDetailData = null;
+    let hsDetailTimer = null; // 详情弹窗实时指标轮询计时器
     // 分类标签：hsCurrentTagId='all' 表示全部；数字为分类 id；未归类归在全部里，标签条不单列
     let hsTags = [];
     let hsCurrentTagId = 'all';
@@ -12733,6 +12734,31 @@ document.addEventListener('DOMContentLoaded', function() {
         try { await fetch('/api/host-status/hosts/' + id + '/focus', { method: 'POST' }); } catch (e) { /* 忽略 */ }
         document.getElementById('hsDetailModal').classList.add('show');
         await hsLoadDetail();
+        startHsDetailTimer();
+    }
+
+    function stopHsDetailTimer() {
+        if (hsDetailTimer) { clearInterval(hsDetailTimer); hsDetailTimer = null; }
+    }
+
+    function startHsDetailTimer() {
+        stopHsDetailTimer();
+        hsDetailTimer = setInterval(hsRefreshLive, 2000);
+    }
+
+    // 每 2 秒拉取最新实时信息，仅刷新基本信息/上下行/磁盘
+    async function hsRefreshLive() {
+        if (!hsCurrentId) return;
+        try {
+            const res = await fetch('/api/host-status/hosts/' + hsCurrentId + '/detail');
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!hsDetailData) return;
+            hsDetailData.host = data.host;
+            hsDetailData.current = data.current;
+            hsDetailData.disks = data.disks;
+            renderHsLive();
+        } catch (e) { /* 忽略单次轮询失败 */ }
     }
 
     async function hsLoadDetail() {
@@ -12753,6 +12779,24 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function renderHsDetail() {
+        const d = hsDetailData;
+        if (!d) return;
+        renderHsLive();
+
+        const win = hsCurrentWin();
+        document.getElementById('hsTrafficTbody').innerHTML = win ? `<tr>
+            <td>${win.label}</td>
+            <td>${win.rx_gb} GB</td><td>${win.tx_gb} GB</td><td>${win.total_gb} GB</td>
+            <td>${win.rx_peak_mbps} Mbps</td><td>${win.tx_peak_mbps} Mbps</td>
+            <td>${win.rx_avg_mbps} Mbps</td><td>${win.tx_avg_mbps} Mbps</td>
+        </tr>` : '<tr><td colspan="8" class="hs-empty">该区间暂无数据</td></tr>';
+
+        hsSyncActiveTab();
+        drawHsChart();
+    }
+
+    // 只刷新实时信息区（基本信息/当前上下行/磁盘），不重绘历史曲线与流量表
+    function renderHsLive() {
         const d = hsDetailData;
         if (!d) return;
         const h = d.host;
@@ -12793,17 +12837,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 </div>`;
             }).join('') + '</div>'
             : '<h3>磁盘</h3><div class="hs-empty">暂无磁盘数据</div>';
-
-        const win = hsCurrentWin();
-        document.getElementById('hsTrafficTbody').innerHTML = win ? `<tr>
-            <td>${win.label}</td>
-            <td>${win.rx_gb} GB</td><td>${win.tx_gb} GB</td><td>${win.total_gb} GB</td>
-            <td>${win.rx_peak_mbps} Mbps</td><td>${win.tx_peak_mbps} Mbps</td>
-            <td>${win.rx_avg_mbps} Mbps</td><td>${win.tx_avg_mbps} Mbps</td>
-        </tr>` : '<tr><td colspan="8" class="hs-empty">该区间暂无数据</td></tr>';
-
-        hsSyncActiveTab();
-        drawHsChart();
     }
 
     function drawHsChart() {
@@ -12829,6 +12862,23 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         const x = i => padL + innerW * i / (pts.length - 1);
         const y = v => padT + innerH * (1 - Math.min(1, v / maxV));
+        // X 轴基线 + 时间刻度
+        html += `<line x1="${padL}" y1="${padT + innerH}" x2="${w - padR}" y2="${padT + innerH}" stroke="#ebeef5" stroke-width="1"/>`;
+        const spanMs = pts[pts.length - 1].t - pts[0].t;
+        const withDate = spanMs > 86400000;
+        const pad2 = n => String(n).padStart(2, '0');
+        const fmtAxis = t => {
+            const d = new Date(t);
+            const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+            return withDate ? `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}` : hm;
+        };
+        const nPts = pts.length;
+        for (let k = 0; k <= 4; k++) {
+            const i = Math.round(k * (nPts - 1) / 4);
+            const xx = x(i);
+            const anchor = k === 0 ? 'start' : k === 4 ? 'end' : 'middle';
+            html += `<text x="${xx.toFixed(1)}" y="${hgt - 8}" text-anchor="${anchor}" font-size="11" fill="#909399">${fmtAxis(pts[i].t)}</text>`;
+        }
         const line = (key, color) => {
             const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
             return `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
@@ -12838,6 +12888,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function hsCloseDetail() {
+        stopHsDetailTimer();
         if (hsCurrentId) {
             const id = hsCurrentId;
             fetch('/api/host-status/hosts/' + id + '/unfocus', { method: 'POST' }).catch(() => {});
