@@ -68,8 +68,8 @@
     <nav class="top-menu">
         <ul class="menu">
             <li class="menu-item active" data-view="table"><span>📋</span> 网络信息</li>
-            <li class="menu-item" data-view="hosts"><span>🔌</span> 联机搭建</li>
-            <li class="menu-item" data-view="host-status"><span>📡</span> 主机状态</li>
+            <li class="menu-item" data-view="hosts"><span>⇄</span> 联机搭建</li>
+            <li class="menu-item" data-view="host-status"><span>⏱️</span> 主机状态</li>
             <li class="menu-item" data-view="memos"><span>🧰</span> 辅助工具</li>
             <li class="menu-item" data-view="stats"><span>📈</span> 财务统计</li>
             <li class="menu-item" data-view="settings"><span>⚙️</span> 系统设置</li>
@@ -385,11 +385,20 @@
                 </div>
             </div>
             <div id="view-host-status" class="view-panel">
+                <div class="hs-tab-bar-container">
+                    <div class="hs-tab-bar" id="hsTagBar"></div>
+                    <div class="hs-tab-actions">
+                        <button class="tab-action-btn primary" id="hsAddTagBtn">添加</button>
+                        <button class="tab-action-btn" id="hsManageTagBtn">管理</button>
+                        <button class="tab-action-btn danger" id="hsDelTagBtn" disabled>删除</button>
+                    </div>
+                </div>
                 <div class="hs-toolbar">
                     <div class="toolbar-left">
                         <span class="hs-toolbar-tip">添加服务器后复制安装命令到目标 VPS 执行，即可在此查看实时状态；点开详情时自动提速上报。</span>
                     </div>
                     <div class="toolbar-right">
+                        <button class="tool-btn" id="hsManageItemsBtn">⚙️ 管理</button>
                         <button class="tool-btn" id="hsRefreshBtn">🔄 刷新</button>
                         <button class="tool-btn primary" id="hsAddBtn">➕ 添加主机</button>
                     </div>
@@ -1209,6 +1218,10 @@
                 <div class="input-group">
                     <label>主机名称（备注用，便于区分）</label>
                     <input type="text" id="hsAddName" placeholder="例如：东京 VPS / 大阪网关" />
+                </div>
+                <div class="input-group">
+                    <label>所属分类</label>
+                    <select id="hsAddTag"></select>
                 </div>
                 <div class="modal-actions">
                     <button class="tool-btn" id="hsAddCancel">取消</button>
