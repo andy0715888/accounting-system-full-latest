@@ -12238,6 +12238,13 @@ document.addEventListener('DOMContentLoaded', function() {
     let hsHosts = [];
     let hsCurrentId = null;
     let hsDetailData = null;
+    // 分类标签：hsCurrentTagId='all' 表示全部；数字为分类 id；未归类归在全部里，标签条不单列
+    let hsTags = [];
+    let hsCurrentTagId = 'all';
+    let hsTagManageMode = false;
+    let selectedHsTags = new Set();
+    let hsItemManageMode = false;
+    let hsDragSrcId = null;
     // 当前查看的时间窗口：type=preset 用预设 key，type=custom 用自定义起止
     let hsRange = { type: 'preset', key: '1h' };
     const HS_ONLINE_LIMIT = 90; // 在线判定阈值（秒）
@@ -12298,35 +12305,320 @@ document.addEventListener('DOMContentLoaded', function() {
         if (cust) cust.classList.toggle('active', hsRange.type === 'custom');
     }
 
+    async function loadHostTags() {
+        try {
+            const res = await fetch('/api/host-status/tags');
+            if (res.ok) {
+                hsTags = await res.json();
+                renderHsTags();
+            }
+        } catch (err) { console.error('加载主机分类失败:', err); }
+    }
+
     async function loadHostStatus() {
         const grid = document.getElementById('hsCardGrid');
         if (!grid) return;
         try {
-            const res = await fetch('/api/host-status/hosts');
+            await loadHostTags();
+            const res = await fetch('/api/host-status/hosts?tagId=' + encodeURIComponent(hsCurrentTagId));
             if (!res.ok) throw new Error(await res.text());
             hsHosts = await res.json();
             renderHostStatus();
+            fillHsAddTagSelect();
         } catch (err) {
             console.error('加载主机状态失败:', err);
             grid.innerHTML = `<div class="hs-empty">加载失败：${escapeHtml(err.message)}</div>`;
         }
     }
 
+    function fillHsAddTagSelect() {
+        const sel = document.getElementById('hsAddTag');
+        if (!sel) return;
+        const cur = sel.value;
+        let opts = `<option value="0">默认（未分类）</option>`;
+        hsTags.forEach(t => { opts += `<option value="${t.id}">${escapeHtml(t.name)}</option>`; });
+        sel.innerHTML = opts;
+        if (cur) sel.value = cur;
+    }
+
+    function renderHsTags() {
+        const bar = document.getElementById('hsTagBar');
+        if (!bar) return;
+        const manageBtn = document.getElementById('hsManageTagBtn');
+        const delBtn = document.getElementById('hsDelTagBtn');
+        if (manageBtn) {
+            manageBtn.textContent = hsTagManageMode ? '完成' : '管理';
+            manageBtn.classList.toggle('active', hsTagManageMode);
+        }
+        if (delBtn) delBtn.disabled = !hsTagManageMode || selectedHsTags.size === 0;
+        bar.classList.toggle('drag-active', hsTagManageMode);
+
+        const allActive = hsCurrentTagId === 'all' ? 'active' : '';
+        let html = `<div class="hs-tab-item ${allActive}" data-tag="all">全部</div>`;
+        hsTags.forEach(t => {
+            const active = String(hsCurrentTagId) === String(t.id) ? 'active' : '';
+            const checkbox = hsTagManageMode ? `<input type="checkbox" class="hs-tab-checkbox" data-id="${t.id}" ${selectedHsTags.has(t.id) ? 'checked' : ''} />` : '';
+            const draggable = hsTagManageMode ? 'draggable="true"' : '';
+            html += `<div class="hs-tab-item ${active}" data-tag="${t.id}" ${draggable}>${checkbox}<span class="hs-tab-name" data-id="${t.id}">${escapeHtml(t.name)}</span></div>`;
+        });
+        bar.innerHTML = html;
+
+        bar.querySelectorAll('.hs-tab-checkbox').forEach(el => {
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const id = parseInt(el.dataset.id);
+                if (el.checked) selectedHsTags.add(id); else selectedHsTags.delete(id);
+                if (delBtn) delBtn.disabled = selectedHsTags.size === 0;
+            });
+        });
+        bar.querySelectorAll('.hs-tab-name').forEach(el => {
+            el.addEventListener('dblclick', (e) => {
+                e.stopPropagation();
+                if (hsTagManageMode) return;
+                showRenameHsTagModal(parseInt(el.dataset.id));
+            });
+        });
+        bar.querySelectorAll('.hs-tab-item').forEach(el => {
+            el.addEventListener('click', (e) => {
+                if (e.target.classList.contains('hs-tab-checkbox')) return;
+                if (hsTagManageMode) return;
+                hsCurrentTagId = el.dataset.tag;
+                loadHostStatus();
+            });
+        });
+        if (hsTagManageMode) initHsTagDragDrop();
+    }
+
+    function initHsTagDragDrop() {
+        const bar = document.getElementById('hsTagBar');
+        if (!bar) return;
+        let draggedId = null;
+        bar.addEventListener('dragstart', (e) => {
+            const item = e.target.closest('.hs-tab-item');
+            if (item && item.dataset.tag !== 'all') {
+                draggedId = parseInt(item.dataset.tag); e.dataTransfer.effectAllowed = 'move';
+            }
+        });
+        bar.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+        bar.addEventListener('drop', async (e) => {
+            e.preventDefault();
+            const target = e.target.closest('.hs-tab-item');
+            if (!target || draggedId === null) return;
+            const targetTag = target.dataset.tag;
+            if (targetTag === 'all' || parseInt(targetTag) === draggedId) return;
+            const targetId = parseInt(targetTag);
+            const newOrder = hsTags.map(t => t.id);
+            const fromIdx = newOrder.indexOf(draggedId);
+            const toIdx = newOrder.indexOf(targetId);
+            if (fromIdx < 0 || toIdx < 0) return;
+            newOrder.splice(fromIdx, 1);
+            newOrder.splice(toIdx, 0, draggedId);
+            try {
+                await fetch('/api/host-status/tags/reorder', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tagIds: newOrder })
+                });
+                loadHostTags();
+            } catch (err) { console.error('分类排序失败:', err); }
+        });
+    }
+
+    async function moveHsHost(id, dir) {
+        const idx = hsHosts.findIndex(x => String(x.id) === String(id));
+        const to = idx + dir;
+        if (idx < 0 || to < 0 || to >= hsHosts.length) return;
+        const [removed] = hsHosts.splice(idx, 1);
+        hsHosts.splice(to, 0, removed);
+        const hostIds = hsHosts.map(h => h.id);
+        try {
+            await fetch('/api/host-status/hosts/reorder', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hostIds })
+            });
+            renderHostStatus();
+        } catch (err) { console.error('主机排序失败:', err); }
+    }
+
+    function initHsCardDragDrop() {
+        const grid = document.getElementById('hsCardGrid');
+        if (!grid) return;
+        grid.querySelectorAll('.hs-card').forEach(card => {
+            card.addEventListener('dragstart', (e) => {
+                hsDragSrcId = parseInt(card.dataset.id);
+                card.classList.add('dragging');
+                e.dataTransfer.effectAllowed = 'move';
+            });
+            card.addEventListener('dragend', () => {
+                card.classList.remove('dragging');
+                grid.querySelectorAll('.hs-card').forEach(c => c.classList.remove('drag-over'));
+            });
+            card.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+            card.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+                const id = parseInt(card.dataset.id);
+                if (id !== hsDragSrcId) card.classList.add('drag-over');
+            });
+            card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
+            card.addEventListener('drop', async (e) => {
+                e.preventDefault();
+                const targetId = parseInt(card.dataset.id);
+                card.classList.remove('drag-over');
+                if (!hsDragSrcId || hsDragSrcId === targetId) return;
+                const srcIdx = hsHosts.findIndex(m => m.id === hsDragSrcId);
+                const tgtIdx = hsHosts.findIndex(m => m.id === targetId);
+                if (srcIdx < 0 || tgtIdx < 0) return;
+                const [removed] = hsHosts.splice(srcIdx, 1);
+                hsHosts.splice(tgtIdx, 0, removed);
+                const hostIds = hsHosts.map(m => m.id);
+                try {
+                    await fetch('/api/host-status/hosts/reorder', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ hostIds })
+                    });
+                } catch (err) { console.error('主机排序失败:', err); }
+                renderHostStatus();
+                hsDragSrcId = null;
+            });
+        });
+    }
+
+    function showAddHsTagModal() {
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay show';
+        overlay.innerHTML = `
+            <div class="modal" style="width:400px;">
+                <div class="modal-header">
+                    <h2>➕ 新建分类</h2>
+                    <button class="modal-close">✕</button>
+                </div>
+                <div class="modal-body">
+                    <div class="input-group"><label>分类名称</label><input type="text" id="newHsTagName" placeholder="例如：美国节点 / 香港网关" /></div>
+                    <div class="modal-actions">
+                        <button class="tool-btn primary" id="saveNewHsTagBtn">保存</button>
+                        <button class="tool-btn cancel-new-hs-tag">取消</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+        const input = overlay.querySelector('#newHsTagName');
+        setTimeout(() => input.focus(), 50);
+        overlay.querySelector('.modal-close').onclick = () => overlay.remove();
+        overlay.querySelector('.cancel-new-hs-tag').onclick = () => overlay.remove();
+        const save = async () => {
+            const name = input.value.trim();
+            if (!name) { setStatus('❌ 请输入分类名称'); return; }
+            try {
+                const res = await fetch('/api/host-status/tags', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+                if (!res.ok) throw new Error(await res.text());
+                const data = await res.json();
+                overlay.remove();
+                await loadHostTags();
+                if (hsCurrentTagId === 'all') hsCurrentTagId = String(data.id);
+                await loadHostStatus();
+            } catch (err) {
+                console.error('新建分类失败:', err);
+                setStatus('❌ 新建失败：' + err.message);
+            }
+        };
+        overlay.querySelector('#saveNewHsTagBtn').onclick = save;
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    }
+
+    function showRenameHsTagModal(tagId) {
+        const tag = hsTags.find(t => t.id === tagId);
+        if (!tag) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay show';
+        overlay.innerHTML = `
+            <div class="modal" style="width:400px;">
+                <div class="modal-header">
+                    <h2>✏️ 重命名分类</h2>
+                    <button class="modal-close">✕</button>
+                </div>
+                <div class="modal-body">
+                    <div class="input-group"><label>分类名称</label><input type="text" id="renameHsTagName" value="${escapeAttr(tag.name)}" /></div>
+                    <div class="modal-actions">
+                        <button class="tool-btn primary" id="saveRenameHsTagBtn">保存</button>
+                        <button class="tool-btn cancel-rename-hs-tag">取消</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+        const input = overlay.querySelector('#renameHsTagName');
+        setTimeout(() => { input.focus(); input.select(); }, 50);
+        overlay.querySelector('.modal-close').onclick = () => overlay.remove();
+        overlay.querySelector('.cancel-rename-hs-tag').onclick = () => overlay.remove();
+        const save = async () => {
+            const name = input.value.trim();
+            if (!name) return;
+            try {
+                const res = await fetch(`/api/host-status/tags/${tagId}`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+                if (!res.ok) throw new Error(await res.text());
+                overlay.remove();
+                await loadHostTags();
+            } catch (err) { console.error('重命名分类失败:', err); }
+        };
+        overlay.querySelector('#saveRenameHsTagBtn').onclick = save;
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    }
+
+    async function deleteHsTags(ids) {
+        if (!ids || !ids.length) return;
+        const ok = await showConfirm(`确定删除选中的 ${ids.length} 个分类吗？分类下的主机会保留并回到默认（全部）。`, '删除分类');
+        if (!ok) return;
+        try {
+            for (const id of ids) {
+                await fetch('/api/host-status/tags/' + id, { method: 'DELETE' });
+            }
+            selectedHsTags.clear();
+            if (!hsTags.find(t => t.id === Number(hsCurrentTagId))) hsCurrentTagId = 'all';
+            await loadHostStatus();
+            setStatus('✅ 已删除分类');
+        } catch (err) {
+            console.error('删除分类失败:', err);
+            setStatus('❌ 删除失败：' + err.message);
+        }
+    }
+
     function renderHostStatus() {
         const grid = document.getElementById('hsCardGrid');
         if (!grid) return;
+        grid.classList.toggle('manage-mode', hsItemManageMode);
         if (!hsHosts.length) {
             grid.innerHTML = '<div class="hs-empty">暂无主机，点击右上角「添加主机」开始监控</div>';
             return;
         }
-        grid.innerHTML = hsHosts.map(h => {
+        grid.innerHTML = hsHosts.map((h, idx) => {
             const online = hsIsOnline(h);
             const memPct = hsNum(h.mem_usage), diskPct = hsNum(h.disk_usage), cpuPct = hsNum(h.cpu_usage);
             const memColor = memPct >= 90 ? '#f56c6c' : memPct >= 75 ? '#e6a23c' : '#67c23a';
             const diskColor = diskPct >= 90 ? '#f56c6c' : diskPct >= 75 ? '#e6a23c' : '#67c23a';
             const addr = h.ip || h.hostname || '未上报';
+            const draggable = hsItemManageMode ? 'draggable="true"' : '';
+            const actions = hsItemManageMode
+                ? `<div class="hs-card-actions">
+                    <button class="tool-btn hs-move-up-btn" data-id="${h.id}" title="上移" ${idx === 0 ? 'disabled style="opacity:.35;cursor:not-allowed"' : ''}>⬆️</button>
+                    <button class="tool-btn hs-move-down-btn" data-id="${h.id}" title="下移" ${idx === hsHosts.length - 1 ? 'disabled style="opacity:.35;cursor:not-allowed"' : ''}>⬇️</button>
+                   </div>`
+                : `<div class="hs-card-actions">
+                    <button class="tool-btn hs-open-btn" data-id="${h.id}">详情</button>
+                    <button class="tool-btn hs-cmd-btn" data-id="${h.id}">命令</button>
+                    <button class="tool-btn danger hs-del-btn" data-id="${h.id}">删除</button>
+                    <select class="tool-btn hs-tag-select" data-id="${h.id}" title="移动到分组">
+                        <option value="0">默认</option>
+                        ${hsTags.map(t => `<option value="${t.id}" ${Number(h.tag_id) === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    </select>
+                   </div>`;
             return `
-            <div class="hs-card ${online ? 'online' : 'offline'}" data-id="${h.id}">
+            <div class="hs-card ${online ? 'online' : 'offline'} ${hsItemManageMode ? 'manage' : ''}" data-id="${h.id}" ${draggable}>
                 <div class="hs-card-head">
                     <span class="hs-dot ${online ? 'on' : 'off'}"></span>
                     <span class="hs-card-name">${escapeHtml(h.name)}</span>
@@ -12343,18 +12635,39 @@ document.addEventListener('DOMContentLoaded', function() {
                     <span>⏱ ${hsFmtUptime(h.uptime)}</span>
                     <span>📡 ${hsTimeText(h.last_report_at)}</span>
                 </div>
-                <div class="hs-card-actions">
-                    <button class="tool-btn hs-open-btn" data-id="${h.id}">详情</button>
-                    <button class="tool-btn hs-cmd-btn" data-id="${h.id}">命令</button>
-                    <button class="tool-btn danger hs-del-btn" data-id="${h.id}">删除</button>
-                </div>
+                ${actions}
             </div>`;
         }).join('');
 
         grid.querySelectorAll('.hs-open-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); showHostDetail(b.dataset.id); }));
         grid.querySelectorAll('.hs-cmd-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); showInstallCommand(b.dataset.id); }));
         grid.querySelectorAll('.hs-del-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); deleteHost(b.dataset.id); }));
-        grid.querySelectorAll('.hs-card').forEach(c => c.addEventListener('click', () => showHostDetail(c.dataset.id)));
+        grid.querySelectorAll('.hs-tag-select').forEach(s => {
+            s.addEventListener('click', e => e.stopPropagation());
+            s.addEventListener('change', async () => {
+                const id = s.dataset.id;
+                const tagId = parseInt(s.value) || 0;
+                try {
+                    const res = await fetch('/api/host-status/hosts/' + id, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ tag_id: tagId })
+                    });
+                    if (!res.ok) throw new Error(await res.text());
+                    setStatus('✅ 已移动到分组');
+                    loadHostStatus();
+                } catch (err) {
+                    console.error('移动分组失败:', err);
+                    setStatus('❌ 移动失败：' + err.message);
+                }
+            });
+        });
+        grid.querySelectorAll('.hs-card').forEach(c => c.addEventListener('click', () => { if (!hsItemManageMode) showHostDetail(c.dataset.id); }));
+        if (hsItemManageMode) {
+            initHsCardDragDrop();
+            grid.querySelectorAll('.hs-move-up-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); moveHsHost(b.dataset.id, -1); }));
+            grid.querySelectorAll('.hs-move-down-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); moveHsHost(b.dataset.id, 1); }));
+        }
     }
 
     async function deleteHost(id) {
@@ -12384,6 +12697,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function hsOpenAddModal() {
         document.getElementById('hsAddName').value = '';
+        fillHsAddTagSelect();
+        const sel = document.getElementById('hsAddTag');
+        if (sel) sel.value = (hsCurrentTagId !== 'all') ? String(hsCurrentTagId) : '0';
         document.getElementById('hsAddModal').classList.add('show');
         setTimeout(() => document.getElementById('hsAddName').focus(), 50);
     }
@@ -12391,15 +12707,18 @@ document.addEventListener('DOMContentLoaded', function() {
     async function hsConfirmAdd() {
         const name = document.getElementById('hsAddName').value.trim();
         if (!name) { setStatus('❌ 请输入主机名称'); return; }
+        const tagId = parseInt(document.getElementById('hsAddTag').value) || 0;
         try {
             const res = await fetch('/api/host-status/hosts', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name })
+                body: JSON.stringify({ name, tag_id: tagId })
             });
             if (!res.ok) throw new Error(await res.text());
             const data = await res.json();
             document.getElementById('hsAddModal').classList.remove('show');
+            // 若当前在某个具体分类下，新建主机归入该分类；否则留在全部视图
+            if (hsCurrentTagId !== 'all') hsCurrentTagId = String(hsCurrentTagId);
             await loadHostStatus();
             showInstallCommand(data.host.id);
         } catch (err) {
@@ -12533,6 +12852,24 @@ document.addEventListener('DOMContentLoaded', function() {
         if (addBtn) addBtn.addEventListener('click', hsOpenAddModal);
         const refreshBtn = document.getElementById('hsRefreshBtn');
         if (refreshBtn) refreshBtn.addEventListener('click', loadHostStatus);
+
+        const addTagBtn = document.getElementById('hsAddTagBtn');
+        if (addTagBtn) addTagBtn.addEventListener('click', showAddHsTagModal);
+        const manageTagBtn = document.getElementById('hsManageTagBtn');
+        if (manageTagBtn) manageTagBtn.addEventListener('click', () => {
+            hsTagManageMode = !hsTagManageMode;
+            if (!hsTagManageMode) selectedHsTags.clear();
+            renderHsTags();
+        });
+        const delTagBtn = document.getElementById('hsDelTagBtn');
+        if (delTagBtn) delTagBtn.addEventListener('click', () => deleteHsTags(Array.from(selectedHsTags)));
+
+        const manageItemsBtn = document.getElementById('hsManageItemsBtn');
+        if (manageItemsBtn) manageItemsBtn.addEventListener('click', () => {
+            hsItemManageMode = !hsItemManageMode;
+            manageItemsBtn.textContent = hsItemManageMode ? '✅ 完成' : '⚙️ 管理';
+            renderHostStatus();
+        });
 
         document.getElementById('hsAddConfirm').addEventListener('click', hsConfirmAdd);
         document.getElementById('hsAddCancel').addEventListener('click', () => document.getElementById('hsAddModal').classList.remove('show'));
