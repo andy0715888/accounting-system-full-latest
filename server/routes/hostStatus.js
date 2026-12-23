@@ -6,7 +6,7 @@ const router = express.Router();
 
 // 关注（点开详情）时的快速上报间隔（秒）；普通状态上报间隔（秒）
 const FAST_INTERVAL = 2;
-const NORMAL_INTERVAL = 30;
+const NORMAL_INTERVAL = 10;
 // 关注状态最长保留时间（秒）：前端关闭弹窗后若 unfocus 请求丢失，到期自动退回普通间隔
 const FOCUS_TTL = 180;
 
@@ -334,11 +334,11 @@ router.post('/hosts/:id/unfocus', requireAuth, async (req, res) => {
 // ========== 时间窗口与流量带宽汇总 ==========
 
 const WINDOWS = [
-    { key: '1h', label: '近1小时', seconds: 3600, bucket: 60 },
-    { key: '24h', label: '近24小时', seconds: 86400, bucket: 300 },
-    { key: '7d', label: '近7天', seconds: 604800, bucket: 3600 },
-    { key: '15d', label: '近15天', seconds: 1296000, bucket: 3600 },
-    { key: '30d', label: '近30天', seconds: 2592000, bucket: 3600 }
+    { key: '1h', label: '近1小时', seconds: 3600, bucket: 60 },        // 每分钟
+    { key: '24h', label: '近24小时', seconds: 86400, bucket: 3600 },    // 每小时
+    { key: '7d', label: '近7天', seconds: 604800, bucket: 86400 },    // 每天
+    { key: '15d', label: '近15天', seconds: 1296000, bucket: 86400 }, // 每天
+    { key: '30d', label: '近30天', seconds: 2592000, bucket: 86400 }   // 每天
 ];
 
 const BYTES_PER_GB = 1024 * 1024 * 1024;
@@ -397,11 +397,22 @@ function summarizeMetrics(rows, bucketSec) {
     out.rx_avg_mbps = +(rxTotal * 8 / out.span_sec / 1e6).toFixed(2);
     out.tx_avg_mbps = +(txTotal * 8 / out.span_sec / 1e6).toFixed(2);
 
-    // 分桶降采样：桶内取平均速率
+    // 分桶降采样：桶内取平均速率；按本地自然时间归桶（分钟 / 小时 / 天）
     const buckets = new Map();
     for (const s of segs) {
-        const key = Math.floor(s.t / (bucketSec * 1000));
-        const b = buckets.get(key) || { t: key * bucketSec * 1000, rxSum: 0, txSum: 0, n: 0 };
+        const d = new Date(s.t);
+        let key, bt;
+        if (bucketSec >= 86400) {
+            bt = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+            key = 'D' + bt;
+        } else if (bucketSec >= 3600) {
+            bt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()).getTime();
+            key = 'H' + bt;
+        } else {
+            bt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()).getTime();
+            key = 'M' + bt;
+        }
+        const b = buckets.get(key) || { t: bt, rxSum: 0, txSum: 0, n: 0 };
         b.rxSum += s.rx; b.txSum += s.tx; b.n += 1;
         buckets.set(key, b);
     }
@@ -541,7 +552,7 @@ router.get('/hosts/:id/detail', requireAuth, async (req, res) => {
                     [host.id, fromRaw, toRaw]
                 );
                 const secs = Math.round((t1 - t0) / 1000);
-                const bucket = secs <= 3600 ? 60 : secs <= 86400 ? 300 : 3600;
+                const bucket = secs <= 3600 ? 60 : secs <= 86400 ? 3600 : 86400;
                 custom = { label: '自定义', ...summarizeMetrics(rows, bucket) };
             }
         }
