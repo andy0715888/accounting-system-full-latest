@@ -12284,6 +12284,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let hsCurrentId = null;
     let hsDetailData = null;
     let hsDetailTimer = null; // 详情弹窗实时指标轮询计时器
+    let hsChartGeom = null; // 曲线图绘图几何（供十字光标换算坐标）
     // 分类标签：hsCurrentTagId='all' 表示全部；数字为分类 id；未归类归在全部里，标签条不单列
     let hsTags = [];
     let hsCurrentTagId = 'all';
@@ -12959,10 +12960,13 @@ document.addEventListener('DOMContentLoaded', function() {
         html += `<line x1="${padL}" y1="${padT + innerH}" x2="${w - padR}" y2="${padT + innerH}" stroke="#ebeef5" stroke-width="1"/>`;
         const spanMs = pts[pts.length - 1].t - pts[0].t;
         const withDate = spanMs > 86400000;
+        const avgGap = pts.length > 1 ? spanMs / (pts.length - 1) : 0;
+        const isDaily = avgGap >= 43200000; // 按天分桶：横轴只显示日期
         const pad2 = n => String(n).padStart(2, '0');
         const fmtAxis = t => {
             const d = new Date(t);
             const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+            if (isDaily) return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
             return withDate ? `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}` : hm;
         };
         const nPts = pts.length;
@@ -12977,7 +12981,74 @@ document.addEventListener('DOMContentLoaded', function() {
             return `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
         };
         html += line('rx', '#409eff') + line('tx', '#67c23a');
+        html += '<g id="hsCrosshair"></g>';
         svg.innerHTML = html;
+        hsChartGeom = { pts, padL, padR, padT, padB, innerW, innerH, maxV, w: 800, hgt: 260, x, y };
+        hsBindCrosshair();
+    }
+
+    function hsBindCrosshair() {
+        const svg = document.getElementById('hsChartSvg');
+        const tip = document.getElementById('hsChartTip');
+        if (!svg || !tip) return;
+        if (svg.dataset.crosshairBound) return;
+        svg.dataset.crosshairBound = '1';
+
+        const pad2 = n => String(n).padStart(2, '0');
+        const fmtTime = t => {
+            const d = new Date(t);
+            const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+            const pts = hsChartGeom ? hsChartGeom.pts : [];
+            const span = pts.length > 1 ? pts[pts.length - 1].t - pts[0].t : 0;
+            const avgGap = pts.length > 1 ? span / (pts.length - 1) : 0;
+            if (avgGap >= 43200000) return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+            return span > 86400000 ? `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${hm}` : hm;
+        };
+
+        svg.addEventListener('mousemove', (e) => {
+            const g = hsChartGeom;
+            if (!g || g.pts.length < 2) return;
+            const rect = svg.getBoundingClientRect();
+            if (rect.width === 0) return;
+            const sx = (e.clientX - rect.left) / rect.width * g.w;
+            const sy = (e.clientY - rect.top) / rect.height * g.hgt;
+            let i = Math.round((sx - g.padL) / g.innerW * (g.pts.length - 1));
+            i = Math.max(0, Math.min(g.pts.length - 1, i));
+            const p = g.pts[i];
+            const px = g.x(i);
+            const yRx = g.y(p.rx);
+            const yTx = g.y(p.tx);
+
+            const cross = document.getElementById('hsCrosshair');
+            if (cross) {
+                cross.innerHTML =
+                    `<line x1="${px.toFixed(1)}" y1="${g.padT}" x2="${px.toFixed(1)}" y2="${g.padT + g.innerH}" stroke="#c0c4cc" stroke-width="1" stroke-dasharray="4 3"/>` +
+                    `<line x1="${g.padL}" y1="${sy.toFixed(1)}" x2="${g.w - g.padR}" y2="${sy.toFixed(1)}" stroke="#c0c4cc" stroke-width="1" stroke-dasharray="4 3"/>` +
+                    `<circle cx="${px.toFixed(1)}" cy="${yRx.toFixed(1)}" r="4" fill="#fff" stroke="#409eff" stroke-width="2"/>` +
+                    `<circle cx="${px.toFixed(1)}" cy="${yTx.toFixed(1)}" r="4" fill="#fff" stroke="#67c23a" stroke-width="2"/>`;
+            }
+
+            tip.innerHTML =
+                `<div class="hs-tip-time">${fmtTime(p.t)}</div>` +
+                `<div class="hs-tip-row"><span class="lg-rx">●</span> 下行 <b>${p.rx.toFixed(1)}</b> Mbps</div>` +
+                `<div class="hs-tip-row"><span class="lg-tx">●</span> 上行 <b>${p.tx.toFixed(1)}</b> Mbps</div>`;
+            tip.style.display = 'block';
+
+            const cRect = svg.parentElement.getBoundingClientRect();
+            let left = e.clientX - cRect.left + 14;
+            let top = e.clientY - cRect.top + 14;
+            const tipW = 168, tipH = 78;
+            if (left + tipW > cRect.width) left = e.clientX - cRect.left - tipW - 14;
+            if (top + tipH > cRect.height) top = e.clientY - cRect.top - tipH - 14;
+            tip.style.left = left + 'px';
+            tip.style.top = top + 'px';
+        });
+
+        svg.addEventListener('mouseleave', () => {
+            const cross = document.getElementById('hsCrosshair');
+            if (cross) cross.innerHTML = '';
+            tip.style.display = 'none';
+        });
     }
 
     function hsCloseDetail() {
