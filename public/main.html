@@ -70,7 +70,8 @@
             <li class="menu-item active" data-view="table"><span>📋</span> 网络信息</li>
             <li class="menu-item" data-view="hosts"><span>⇄</span> 联机搭建</li>
             <li class="menu-item" data-view="host-status"><span>⏱️</span> 主机状态</li>
-            <li class="menu-item" data-view="memos"><span>🧰</span> 辅助工具</li>
+            <li class="menu-item" data-view="memos"><span>📝</span> 备忘记录</li>
+            <li class="menu-item" data-view="network-quote"><span>🏷️</span> 网络报价</li>
             <li class="menu-item" data-view="stats"><span>📈</span> 财务统计</li>
             <li class="menu-item" data-view="settings"><span>⚙️</span> 系统设置</li>
         </ul>
@@ -280,10 +281,6 @@
                 </div>
             </div>
             <div id="view-memos" class="view-panel">
-                <div class="memo-sub-nav">
-                    <div class="memo-sub-tab active" data-subview="memos">📝 备忘记录</div>
-                    <div class="memo-sub-tab" data-subview="network-quote">💻 网络报价</div>
-                </div>
                 <div id="subview-memos" class="memo-sub-panel active">
                     <div class="memo-tab-bar-container">
                         <div class="memo-tab-bar" id="memoTabBar"></div>
@@ -305,7 +302,9 @@
                         <div style="text-align:center;color:#999;padding:60px 0;font-size:14px;">请从上方选择一个标签开始使用备忘记录</div>
                     </div>
                 </div>
-                <div id="subview-network-quote" class="memo-sub-panel">
+            </div>
+            <div id="view-network-quote" class="view-panel">
+                <div id="subview-network-quote" class="memo-sub-panel active">
                     <div class="memo-tab-bar-container">
                         <div class="memo-tab-bar" id="quoteTabBar"></div>
                         <div class="memo-tab-actions">
