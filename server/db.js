@@ -13,6 +13,13 @@ function initDatabase() {
 
     db = new sqlite3.Database(DB_PATH, (err) => {
         if (err) { console.error('数据库连接失败:', err.message); process.exit(1); }
+        // WAL：读写并发更好；synchronous=NORMAL：WAL 下兼顾安全与写入速度；
+        // cache_size=-10240：缓存上限 10MB（负值单位 KB），控制 2G 内存机器占用；
+        // busy_timeout=5000：写锁冲突时等待 5 秒，避免高频写入直接报 SQLITE_BUSY
+        db.run('PRAGMA journal_mode=WAL;');
+        db.run('PRAGMA synchronous=NORMAL;');
+        db.run('PRAGMA cache_size=-10240;');
+        db.run('PRAGMA busy_timeout=5000;');
         console.log('✅ 数据库连接成功');
         createTables();
     });
