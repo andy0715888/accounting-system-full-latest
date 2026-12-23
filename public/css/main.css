@@ -1072,7 +1072,13 @@ body {
     color: #f56c6c;
     background: #fef0f0;
 }
+.provider-item .edit-provider-btn {
+    color: #4a6cf7;
+    background: #ecf5ff;
+}
 .provider-item button:hover { background:#fde2e2; }
+.provider-item .edit-provider-btn:hover { background:#d9ecff; }
+.provider-item.editing { background: #ecf5ff; border: 1px solid #4a6cf7; }
 .provider-empty {
     padding: 18px 0;
     color: #999;
@@ -3529,7 +3535,7 @@ tr.client-row.cut-pending {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
     padding: 8px 12px;
     background: #fff;
     border: 1px solid #e4e7ed;
@@ -3624,8 +3630,8 @@ tr.client-row.cut-pending {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 16px;
-    padding: 12px 16px;
+    margin-bottom: 8px;
+    padding: 8px 12px;
     background: #fff;
     border: 1px solid #e4e7ed;
     border-radius: 8px;
@@ -3971,7 +3977,11 @@ tr.client-row.cut-pending {
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    margin-bottom: 16px;
+    margin-bottom: 8px;
+    padding: 8px 12px;
+    background: #fff;
+    border: 1px solid #e4e7ed;
+    border-radius: 8px;
     flex-wrap: wrap;
 }
 .hs-toolbar-tip {
@@ -3988,7 +3998,7 @@ tr.client-row.cut-pending {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
     padding: 8px 12px;
     background: #fff;
     border: 1px solid #e4e7ed;
@@ -4066,14 +4076,26 @@ tr.client-row.cut-pending {
 .hs-card-name {
     font-weight: 600;
     font-size: 15px;
-    flex: 1;
+    flex: 0 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.hs-rename-btn {
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 0 2px;
+    line-height: 1;
+    opacity: .65;
+    flex-shrink: 0;
+}
+.hs-rename-btn:hover { opacity: 1; }
 .hs-card-status {
     font-size: 12px;
     color: #909399;
+    margin-left: auto;
 }
 .hs-card.offline .hs-card-status { color: #f56c6c; }
 .hs-card-addr {
