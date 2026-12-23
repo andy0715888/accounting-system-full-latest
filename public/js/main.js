@@ -280,6 +280,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (view === 'memos') {
                     loadMemoTags();
                 }
+                if (view === 'network-quote') {
+                    loadQuoteTags();
+                }
             });
         });
     }
@@ -6375,6 +6378,8 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // --- 服务商管理 ---
+    let providerEditing = null; // 正在编辑的服务商旧名；null 表示新增模式
+
     function normalizeProviderOptions(options) {
         const result = [];
         (options || []).forEach(item => {
@@ -6409,11 +6414,26 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         providerList.innerHTML = state.providerOptions.map(name => `
-            <div class="provider-item">
+            <div class="provider-item ${providerEditing === name ? 'editing' : ''}">
                 <span class="provider-item-name">${escapeHtml(name)}</span>
+                <button type="button" class="edit-provider-btn" data-name="${escapeAttr(name)}" title="编辑">✏️</button>
                 <button type="button" class="delete-provider-btn" data-name="${escapeAttr(name)}">删除</button>
             </div>
         `).join('');
+        providerList.querySelectorAll('.edit-provider-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const name = this.dataset.name;
+                providerEditing = name;
+                providerNameInput.value = name;
+                providerNameInput.placeholder = '编辑服务商名称';
+                const addBtn = document.getElementById('addProviderBtn');
+                if (addBtn) addBtn.textContent = '保存';
+                providerStatus.textContent = '';
+                providerNameInput.focus();
+                providerNameInput.select();
+                renderProviderList();
+            });
+        });
         providerList.querySelectorAll('.delete-provider-btn').forEach(btn => {
             btn.addEventListener('click', async function() {
                 const name = this.dataset.name;
@@ -6432,7 +6452,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function openProviderModal() {
         collectProviderOptionsFromRecords();
+        providerEditing = null;
         providerNameInput.value = '';
+        providerNameInput.placeholder = '请输入服务商名称';
+        const addBtn = document.getElementById('addProviderBtn');
+        if (addBtn) addBtn.textContent = '添加';
         providerStatus.textContent = '';
         renderProviderList();
         providerModal.classList.add('show');
@@ -6442,6 +6466,27 @@ document.addEventListener('DOMContentLoaded', function() {
     async function addProvider() {
         const name = providerNameInput.value.trim();
         if (!name) { providerStatus.textContent = '⚠️ 请输入服务商名称'; return; }
+        // 编辑模式：替换旧名
+        if (providerEditing) {
+            if (state.providerOptions.includes(name) && name !== providerEditing) {
+                providerStatus.textContent = '⚠️ 服务商已存在'; return;
+            }
+            try {
+                state.providerOptions = state.providerOptions.map(item => item === providerEditing ? name : item);
+                state.providerOptions = normalizeProviderOptions(state.providerOptions);
+                await saveProviderOptions();
+                providerEditing = null;
+                providerNameInput.value = '';
+                providerNameInput.placeholder = '请输入服务商名称';
+                const addBtn = document.getElementById('addProviderBtn');
+                if (addBtn) addBtn.textContent = '添加';
+                providerStatus.textContent = '✅ 已保存';
+                renderProviderList();
+                renderTable(false);
+                setTimeout(() => providerStatus.textContent = '', 2000);
+            } catch (err) { providerStatus.textContent = '❌ 保存失败: ' + err.message; }
+            return;
+        }
         if (state.providerOptions.includes(name)) { providerStatus.textContent = '⚠️ 服务商已存在'; return; }
         try {
             state.providerOptions.unshift(name);
@@ -6989,7 +7034,7 @@ document.addEventListener('DOMContentLoaded', function() {
     addressSuffixBtn.addEventListener('click', openAddressSuffixModal);
     providerManageBtn.addEventListener('click', openProviderModal);
     closeAddressSuffixModal.addEventListener('click', () => addressSuffixModal.classList.remove('show'));
-    closeProviderModal.addEventListener('click', () => providerModal.classList.remove('show'));
+    closeProviderModal.addEventListener('click', () => { providerEditing = null; providerModal.classList.remove('show'); });
     // 关闭弹窗前强制落盘单价，避免用户点击 × 时 input 仍聚焦而未触发 blur 导致单价丢失
     closeIncomeModal.addEventListener('click', () => {
         if (_incomePriceSaveTimer) { clearTimeout(_incomePriceSaveTimer); _incomePriceSaveTimer = null; }
@@ -7010,7 +7055,7 @@ document.addEventListener('DOMContentLoaded', function() {
     addProviderBtn.addEventListener('click', addProvider);
     providerNameInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') addProvider();
-        if (e.key === 'Escape') providerModal.classList.remove('show');
+        if (e.key === 'Escape') { providerEditing = null; providerModal.classList.remove('show'); }
     });
     addIncomeBtn.addEventListener('click', addIncomeRecord);
     // 收入单价：输入+失焦都立即（防抖）持久化到数据库，不再依赖脆弱的 localStorage 单点保存
@@ -12623,6 +12668,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 <div class="hs-card-head">
                     <span class="hs-dot ${online ? 'on' : 'off'}"></span>
                     <span class="hs-card-name">${escapeHtml(h.name)}</span>
+                    <button class="hs-rename-btn" data-id="${h.id}" title="编辑名称">✏️</button>
                     <span class="hs-card-status">${online ? '在线' : '离线'}</span>
                 </div>
                 <div class="hs-card-addr">${hsFlagHtml(h.country)} ${escapeHtml(addr)}</div>
@@ -12640,6 +12686,7 @@ document.addEventListener('DOMContentLoaded', function() {
             </div>`;
         }).join('');
 
+        grid.querySelectorAll('.hs-rename-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); showRenameHostModal(b.dataset.id); }));
         grid.querySelectorAll('.hs-open-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); showHostDetail(b.dataset.id); }));
         grid.querySelectorAll('.hs-cmd-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); showInstallCommand(b.dataset.id); }));
         grid.querySelectorAll('.hs-del-btn').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); deleteHost(b.dataset.id); }));
@@ -12685,6 +12732,52 @@ document.addEventListener('DOMContentLoaded', function() {
             console.error('删除主机失败:', err);
             setStatus('❌ 删除失败：' + err.message);
         }
+    }
+
+    function showRenameHostModal(id) {
+        const host = hsHosts.find(x => String(x.id) === String(id));
+        if (!host) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'modal-overlay show';
+        overlay.innerHTML = `
+            <div class="modal" style="width:400px;">
+                <div class="modal-header">
+                    <h2>✏️ 编辑服务器名称</h2>
+                    <button class="modal-close">✕</button>
+                </div>
+                <div class="modal-body">
+                    <div class="input-group"><label>服务器名称</label><input type="text" id="renameHostName" value="${escapeAttr(host.name)}" /></div>
+                    <div class="modal-actions">
+                        <button class="tool-btn primary" id="saveRenameHostBtn">保存</button>
+                        <button class="tool-btn cancel-rename-host">取消</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+        const input = overlay.querySelector('#renameHostName');
+        setTimeout(() => { input.focus(); input.select(); }, 50);
+        overlay.querySelector('.modal-close').onclick = () => overlay.remove();
+        overlay.querySelector('.cancel-rename-host').onclick = () => overlay.remove();
+        const save = async () => {
+            const name = input.value.trim();
+            if (!name) { setStatus('❌ 请输入服务器名称'); return; }
+            try {
+                const res = await fetch('/api/host-status/hosts/' + id, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+                if (!res.ok) throw new Error(await res.text());
+                overlay.remove();
+                setStatus('✅ 已保存名称');
+                loadHostStatus();
+            } catch (err) {
+                console.error('重命名主机失败:', err);
+                setStatus('❌ 保存失败：' + err.message);
+            }
+        };
+        overlay.querySelector('#saveRenameHostBtn').onclick = save;
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
     }
 
     function showInstallCommand(id) {
