@@ -8,7 +8,7 @@
 
 BASE_URL="${BASE_URL:-}"
 AGENT_KEY="${AGENT_KEY:-}"
-INTERVAL="${INTERVAL:-30}"
+INTERVAL="${INTERVAL:-10}"
 AGENT_DIR="/opt/host-agent"
 WORKER_FILE="$AGENT_DIR/worker.sh"
 SERVICE_NAME="host-agent"
@@ -26,7 +26,7 @@ cat > "$WORKER_FILE" <<'WORKER_EOF'
 # 主机状态常驻上报 Worker
 BASE_URL="${BASE_URL:?BASE_URL 未设置}"
 AGENT_KEY="${AGENT_KEY:?AGENT_KEY 未设置}"
-INTERVAL="${INTERVAL:-30}"
+INTERVAL="${INTERVAL:-10}"
 PREV_STAT="/tmp/host-agent-cpu.prev"
 
 # 取默认出口网卡
@@ -177,7 +177,7 @@ while true; do
         -H "X-Agent-Key: $AGENT_KEY" \
         -d "$body" || true)
 
-    # 服务端按关注状态下发间隔：关注 2 秒，否则 30 秒；解析失败回退 30
+    # 服务端按关注状态下发间隔：关注 2 秒，否则 10 秒；解析失败回退 10
     next=$(echo "$resp" | grep -oE '"interval"[[:space:]]*:[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -1)
     if [ -z "$next" ] || [ "$next" -lt 1 ]; then next="$INTERVAL"; fi
     sleep "$next"
