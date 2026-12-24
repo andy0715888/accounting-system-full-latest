@@ -181,6 +181,11 @@ function createTables() {
             FOREIGN KEY (record_id) REFERENCES records(id) ON DELETE CASCADE
         )`);
         db.run(`CREATE INDEX IF NOT EXISTS idx_host_expense_record ON host_expense_details(record_id)`);
+        // 收入/支出明细：按 record_id 关联汇总（列表/财务统计），按 user_id+tab_id 拉取整标签明细
+        db.run(`CREATE INDEX IF NOT EXISTS idx_income_record ON income_records(record_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_expense_record ON expense_records(record_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_income_user_tab ON income_records(user_id, tab_id)`);
+        db.run(`CREATE INDEX IF NOT EXISTS idx_expense_user_tab ON expense_records(user_id, tab_id)`);
         db.run(`ALTER TABLE host_expense_details ADD COLUMN remark TEXT`, () => {});
 
         // Migration: add tab_type and tab_order to existing tabs table
