@@ -472,26 +472,37 @@ router.post('/move', requireAuth, async (req, res) => {
         if (!new_parent_id) return res.status(400).json({ error: '缺少 new_parent_id' });
 
         const clientRec = await queryOne(
-            'SELECT id, parent_id, record_type, tab_id FROM records WHERE id = ? AND user_id = ?',
+            `SELECT r.id, r.parent_id, r.record_type, r.tab_id, t.tab_type AS client_type
+             FROM records r LEFT JOIN tabs t ON r.tab_id = t.id
+             WHERE r.id = ? AND r.user_id = ?`,
             [record_id, userId]
         );
         if (!clientRec) return res.status(404).json({ error: '客户记录不存在' });
         if (clientRec.record_type !== 'client') return res.status(400).json({ error: '只能移动客户记录' });
 
         const parentRec = await queryOne(
-            'SELECT id, record_type, tab_id FROM records WHERE id = ? AND user_id = ?',
+            `SELECT r.id, r.record_type, r.tab_id, t.tab_type AS parent_type
+             FROM records r LEFT JOIN tabs t ON r.tab_id = t.id
+             WHERE r.id = ? AND r.user_id = ?`,
             [new_parent_id, userId]
         );
         if (!parentRec) return res.status(404).json({ error: '目标服务器不存在' });
         if (parentRec.record_type !== 'server') return res.status(400).json({ error: '目标必须是服务器记录' });
-        if (clientRec.tab_id !== parentRec.tab_id) return res.status(400).json({ error: '不能跨标签移动' });
+
+        // 同类型标签内迁移兜底：独享客户只能迁到独享标签，共享客户只能迁到共享标签（两边类型都存在时校验）
+        if (clientRec.client_type && parentRec.parent_type && clientRec.client_type !== parentRec.parent_type) {
+            return res.status(400).json({ error: '不能跨不同类型的标签移动客户' });
+        }
 
         if (clientRec.parent_id === new_parent_id) {
             return res.status(400).json({ error: '客户已在该服务器下' });
         }
 
-        await execute('UPDATE records SET parent_id = ? WHERE id = ?', [new_parent_id, record_id]);
-        res.json({ success: true, message: '移动成功' });
+        // 允许跨标签迁移：客户记录跟随目标服务器的标签，其收入/支出明细的 tab_id 一并同步
+        await execute('UPDATE records SET parent_id = ?, tab_id = ? WHERE id = ?', [new_parent_id, parentRec.tab_id, record_id]);
+        await execute('UPDATE income_records SET tab_id = ? WHERE record_id = ? AND user_id = ?', [parentRec.tab_id, record_id, userId]);
+        await execute('UPDATE expense_records SET tab_id = ? WHERE record_id = ? AND user_id = ?', [parentRec.tab_id, record_id, userId]);
+        res.json({ success: true, message: '移动成功', target_tab_id: parentRec.tab_id });
     } catch (err) {
         console.error('移动记录错误:', err);
         res.status(500).json({ error: '服务器错误' });
