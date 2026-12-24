@@ -9,9 +9,6 @@ const FAST_INTERVAL = 2;
 const NORMAL_INTERVAL = 10;
 // 关注状态最长保留时间（秒）：前端关闭弹窗后若 unfocus 请求丢失，到期自动退回普通间隔
 const FOCUS_TTL = 180;
-// 参与峰值/曲线峰值统计的最小采样间隔（秒）：短于该间隔的段（关注提速 2 秒）
-// 波动大，纳入会把突发尖峰放大，故峰值与曲线峰值都只取常规间隔段
-const MIN_PEAK_INTERVAL = 5;
 
 function requireAuth(req, res, next) {
     if (!req.session.userId) return res.status(401).json({ error: '请先登录' });
@@ -387,13 +384,11 @@ function summarizeMetrics(rows, bucketSec) {
         txTotal += dtx;
         const rxMbps = drx * 8 / dt / 1e6;
         const txMbps = dtx * 8 / dt / 1e6;
-        segs.push({ t: ct, dt, rx: rxMbps, tx: txMbps });
+        segs.push({ t: ct, rx: rxMbps, tx: txMbps });
     }
 
-    // 峰值只采用常规间隔段；若窗口内全是短段则回退全部段，避免空窗
-    const regSegs = segs.filter(s => s.dt >= MIN_PEAK_INTERVAL);
-    const pool = regSegs.length ? regSegs : segs;
-    for (const s of pool) {
+    // 峰值取全部段的真实最大速率（含关注提速的 2 秒短段）：任一短段跑到多高就记多高
+    for (const s of segs) {
         out.rx_peak_mbps = Math.max(out.rx_peak_mbps, s.rx);
         out.tx_peak_mbps = Math.max(out.tx_peak_mbps, s.tx);
     }
@@ -406,9 +401,9 @@ function summarizeMetrics(rows, bucketSec) {
     out.rx_avg_mbps = +(rxTotal * 8 / out.span_sec / 1e6).toFixed(2);
     out.tx_avg_mbps = +(txTotal * 8 / out.span_sec / 1e6).toFixed(2);
 
-    // 分桶降采样：桶内取该桶常规段的峰值速率（与表格峰值同口径），按本地自然时间归桶（分钟 / 小时 / 天）
+    // 分桶降采样：桶内取该桶最高速率（每分钟 / 每小时 / 每天峰值），按本地自然时间归桶
     const buckets = new Map();
-    for (const s of pool) {
+    for (const s of segs) {
         const d = new Date(s.t);
         let key, bt;
         if (bucketSec >= 86400) {
