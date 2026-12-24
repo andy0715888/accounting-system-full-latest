@@ -51,6 +51,7 @@ document.addEventListener('DOMContentLoaded', function() {
         hostExpenseSort: { field: 'date', order: 'asc' },
         // 客户信息复制（共享标签剪切/粘贴）
         copiedClientRecordId: null,
+        copiedClientTabId: null,
         // 服务器信息复制（共享标签提取/粘贴）
         copiedServerData: null,
         copiedServerRecordId: null,
@@ -1190,7 +1191,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 这样可以在一个标签提取、切到另一个标签粘贴。刷新键才清空。
         $$('tr.cut-pending').forEach(tr => tr.classList.remove('cut-pending'));
         // 如果有跨标签的剪切，回到来源标签时重新给那行加 cut-pending 样式
-        [state.copiedServerRecordId, state.extractedClientData?.recordId, state.extractedBothData?.recordId]
+        [state.copiedServerRecordId, state.copiedClientRecordId, state.extractedClientData?.recordId, state.extractedBothData?.recordId]
             .filter(Boolean)
             .forEach(id => {
                 const tr = document.querySelector(`tr[data-id="${id}"]`);
@@ -6827,6 +6828,7 @@ document.addEventListener('DOMContentLoaded', function() {
         state.copiedServerRecordId = null;
         state.copiedServerIsSimpleCut = false;
         state.copiedClientRecordId = null;
+        state.copiedClientTabId = null;
         // 刷新时也退出全局搜索模式
         if (state.globalSearchActive) {
             state.globalSearchActive = false;
@@ -7527,6 +7529,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const record = state.records.find(r => r.id === contextTargetId);
         if (!record || record.record_type !== 'client') return;
         state.copiedClientRecordId = record.id;
+        state.copiedClientTabId = state.currentTabId;
         $$('tr.client-row.cut-pending').forEach(tr => tr.classList.remove('cut-pending'));
         const tr = document.querySelector(`tr[data-id="${contextTargetId}"]`);
         if (tr) tr.classList.add('cut-pending');
@@ -7546,17 +7549,25 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         try {
             setStatus('移动中...');
+            const sourceTabId = state.copiedClientTabId;
             await API.post('/records/move', {
                 record_id: state.copiedClientRecordId,
                 new_parent_id: contextTargetId
             });
             state.copiedClientRecordId = null;
+            state.copiedClientTabId = null;
             $$('tr.client-row.cut-pending').forEach(tr => tr.classList.remove('cut-pending'));
 
             await loadRecords(state.currentTabId);
             updateTabCache(state.currentTabId);
             renderTable(false);
-            setStatus('客户已移动到新服务器 ✓');
+            // 跨标签：客户来自其他标签时，失效来源标签缓存，切回去会重新拉取最新数据
+            if (sourceTabId && sourceTabId !== state.currentTabId) {
+                invalidateTabCache(sourceTabId);
+                setStatus('客户已移动到新服务器 ✓（跨标签：来源标签已刷新）');
+            } else {
+                setStatus('客户已移动到新服务器 ✓');
+            }
         } catch (err) { setStatus('移动失败: ' + err.message); }
     });
 
